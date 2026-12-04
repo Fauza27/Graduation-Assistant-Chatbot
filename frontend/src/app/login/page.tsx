@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { GoogleLogin, CredentialResponse } from '@react-oauth/google';
 import { setAuthToken } from '../../lib/auth';
@@ -13,6 +13,16 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const { status, check, markUnavailable } = useServiceStatus();
+  const retried = useRef(false);
+
+  // Server Cloud Run bisa butuh ~30 detik untuk bangun. Cek pertama boleh
+  // habis waktu; cek sekali lagi otomatis sebelum menampilkan pesan gagal.
+  useEffect(() => {
+    if (status === 'unavailable' && !retried.current) {
+      retried.current = true;
+      check();
+    }
+  }, [status, check]);
 
   const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
     try {
@@ -26,7 +36,8 @@ export default function LoginPage() {
       
       const res = await fetchBackend(`${API_BASE_URL}/api/auth/google/verify`, {
         method: 'POST',
-        signal: AbortSignal.timeout(25_000),
+        // Jika server masih menyala, request ini menunggu sampai server siap.
+        signal: AbortSignal.timeout(60_000),
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
@@ -79,7 +90,9 @@ export default function LoginPage() {
         {errorMsg && <p className="body2" style={{ color: 'var(--danger)', marginBottom: '10px' }}>{errorMsg}</p>}
 
         <ServiceStatusNotice status={status} onRetry={check} />
-        {status === 'ready' && <div style={{ display: 'flex', justifyContent: 'center', minHeight: '40px' }}>
+        {/* Tombol langsung tampil; server dibangunkan oleh cek status di atas
+            selagi mahasiswa memilih akun Google. */}
+        <div style={{ display: 'flex', justifyContent: 'center', minHeight: '40px' }}>
           {isLoading ? (
             <div className="spinner" />
           ) : (
@@ -89,8 +102,8 @@ export default function LoginPage() {
               shape="pill"
             />
           )}
-        </div>}
-        {status === 'ready' && <p className="caption login-footnote">Gunakan akun Google Anda untuk masuk.</p>}
+        </div>
+        <p className="caption login-footnote">Gunakan akun Google Anda untuk masuk.</p>
         <p className="caption login-footnote">
           Website ini digunakan untuk penelitian skripsi. Dengan masuk, Anda setuju pertanyaan dan jawaban
           Anda direkam dan dipakai sebagai data penelitian tanpa nama, NIM, atau email (diganti kode peserta).
