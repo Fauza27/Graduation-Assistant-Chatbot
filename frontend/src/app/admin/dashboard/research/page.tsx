@@ -2,10 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { adminFetch } from '@/lib/adminApi';
 import { resolveCitationUrl } from '@/lib/documentSources';
 import {
-  buildResearchCsv, enrollParticipant, loadContext, loadParticipants, loadTurns, saveReview,
+  buildResearchCsv, loadContext, loadParticipants, loadTurns, saveReview, withdrawParticipant,
 } from '@/lib/researchReview';
 import type { ContextTurn, Disposition, Page, Participant, Period, Review, Turn } from '@/lib/researchReview';
 import styles from './research.module.css';
@@ -27,8 +26,6 @@ const emptyPage = { data: [], next_before: null };
 export default function ResearchReviewPage() {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [email, setEmail] = useState('');
-  const [participantCode, setParticipantCode] = useState('');
-  const [consented, setConsented] = useState(false);
   const [filter, setFilter] = useState<Period>(() => ({
     start: witaDate.format(new Date(Date.now() - 6 * 86_400_000)),
     end: witaDate.format(new Date()),
@@ -70,29 +67,19 @@ export default function ResearchReviewPage() {
     }
   }
 
-  function submitEnrollment(event: FormEvent<HTMLFormElement>) {
+  function submitWithdrawal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const address = email.trim();
+    if (!window.confirm('Hapus semua rekaman penelitian milik ' + address + ' dan hentikan perekamannya?')) return;
     void perform(async () => {
-      const { data } = await enrollParticipant(email.trim(), participantCode.trim().toUpperCase());
-      setParticipants(current => [...current, data].sort((a, b) => a.code.localeCompare(b.code)));
-      setEmail('');
-      setParticipantCode('');
-      setConsented(false);
-      setNotice('Peserta ' + data.code + ' terdaftar. Rekaman dimulai setelah pendaftaran.');
-    });
-  }
-
-  function withdraw() {
-    const code = filter.code;
-    if (!code || !window.confirm('Hapus pendaftaran dan semua rekaman penelaahan untuk ' + code + '?')) return;
-    void perform(async () => {
-      await adminFetch('/research/participants/' + code, { method: 'DELETE' });
-      setParticipants(current => current.filter(participant => participant.code !== code));
-      setFilter(current => ({ ...current, code: '' }));
+      const { data } = await withdrawParticipant(address);
+      setParticipants(current => current.filter(participant => participant.code !== data.code));
+      setFilter(current => (current.code === data.code ? { ...current, code: '' } : current));
       setApplied(null);
       setTurns(emptyPage);
       setSelected(null);
-      setNotice('Rekaman penelitian peserta ' + code + ' telah dihapus dari fitur penelaahan.');
+      setEmail('');
+      setNotice('Peserta ' + data.code + ' ditarik. Rekamannya dihapus dan percakapannya tidak direkam lagi.');
     });
   }
 
@@ -170,13 +157,11 @@ export default function ResearchReviewPage() {
       {notice && <p className={styles.notice} role="status">{notice}</p>}
 
       <details className={styles.panel}>
-        <summary>Daftarkan peserta yang sudah memberi persetujuan ({participants.length})</summary>
-        <p>Peserta perlu login ke website satu kali. Gunakan kode peserta seperti P-001 dan simpan bukti persetujuan secara terpisah.</p>
-        <form className={styles.filters} onSubmit={submitEnrollment}>
+        <summary>Peserta ({participants.length}) dan penarikan data</summary>
+        <p>Setiap mahasiswa yang login dan bertanya di website otomatis mendapat kode peserta (P-001, P-002, dan seterusnya) sesuai pemberitahuan penelitian di halaman login. Jika mahasiswa meminta datanya tidak dipakai, masukkan email akunnya di bawah.</p>
+        <form className={styles.filters} onSubmit={submitWithdrawal}>
           <label>Email akun<input className="input" type="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
-          <label>Kode peserta<input className="input" placeholder="P-001" maxLength={8} value={participantCode} onChange={e => setParticipantCode(e.target.value)} required /></label>
-          <label className={styles.check}><input type="checkbox" checked={consented} onChange={e => setConsented(e.target.checked)} required /> Persetujuan sudah diterima</label>
-          <button className="btn btn-primary" disabled={busy || !consented}>Daftarkan</button>
+          <button className="btn btn-danger" disabled={busy}>Tarik peserta</button>
         </form>
       </details>
 
@@ -185,11 +170,10 @@ export default function ResearchReviewPage() {
           <label>Mulai (WITA)<input className="input" type="date" required value={filter.start} onChange={e => setFilter({ ...filter, start: e.target.value })} /></label>
           <label>Selesai (WITA)<input className="input" type="date" required value={filter.end} onChange={e => setFilter({ ...filter, end: e.target.value })} /></label>
           <label>Peserta<select className="select" value={filter.code} onChange={e => setFilter({ ...filter, code: e.target.value })}>
-            <option value="">Semua peserta terdaftar</option>
+            <option value="">Semua peserta</option>
             {participants.map(participant => <option key={participant.code}>{participant.code}</option>)}
           </select></label>
           <button className="btn btn-primary" disabled={busy}>Tampilkan</button>
-          {filter.code && <button type="button" className="btn btn-danger" onClick={withdraw} disabled={busy}>Tarik peserta</button>}
         </form>
         {applied && <div className={styles.bar}>
           <p>Filter aktif {applied.start} – {applied.end} · {applied.code || 'Semua peserta'} · {turns.data.length} rekaman dimuat</p>

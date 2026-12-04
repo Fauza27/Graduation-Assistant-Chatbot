@@ -102,3 +102,33 @@ def test_research_capture_uses_answer_and_sources_from_successful_request(monkey
     db.reset_mock()
     writer.persist_research_turn(collector, 100)
     db.rpc.assert_not_called()
+
+
+def test_withdrawal_by_email_deletes_records_through_database_function(monkeypatch):
+    db = MagicMock()
+    account = str(uuid4())
+    lookup = db.table.return_value.select.return_value.eq.return_value.limit.return_value
+    lookup.execute.return_value.data = [{"mahasiswa_id": account}]
+    db.rpc.return_value.execute.return_value.data = "P-004"
+    monkeypatch.setattr(admin_research, "_get_supabase_client", lambda: db)
+    client = make_client(monkeypatch)
+    unconfirmed = client.post("/admin/research/withdrawals", json={"email": "a@wicida.ac.id"})
+    assert unconfirmed.status_code == 422
+    db.rpc.assert_not_called()
+    response = client.post(
+        "/admin/research/withdrawals", json={"email": " a@wicida.ac.id ", "confirmed": True}
+    )
+    assert response.status_code == 200
+    assert response.json() == {"data": {"code": "P-004"}}
+    db.table.return_value.select.return_value.eq.assert_called_with("email", "a@wicida.ac.id")
+    db.rpc.assert_called_once_with("withdraw_research_participant", {"p_account": account})
+
+
+def test_withdrawal_rejects_unknown_email(monkeypatch):
+    db = MagicMock()
+    db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = []
+    monkeypatch.setattr(admin_research, "_get_supabase_client", lambda: db)
+    client = make_client(monkeypatch)
+    response = client.post("/admin/research/withdrawals", json={"email": "x@y.id", "confirmed": True})
+    assert response.status_code == 404
+    db.rpc.assert_not_called()

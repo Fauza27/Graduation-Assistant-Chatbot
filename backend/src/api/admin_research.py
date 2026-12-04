@@ -1,11 +1,10 @@
-"""Admin review of consented website conversations."""
+"""Admin review of website conversations recorded for the research."""
 
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from postgrest.exceptions import APIError
 from pydantic import BaseModel, Field
 
 from config.settings import get_settings
@@ -35,9 +34,8 @@ router = APIRouter(
 )
 
 
-class Enrollment(BaseModel):
+class Withdrawal(BaseModel):
     email: str = Field(min_length=3, max_length=254)
-    code: str = Field(pattern=CODE_PATTERN)
     confirmed: Literal[True]
 
 
@@ -49,38 +47,28 @@ class TurnReview(BaseModel):
 
 @router.get("/participants")
 def get_participants():
+    """Peserta dibuat otomatis saat pertanyaan website pertama terekam."""
     return {
         "data": _get_supabase_client().table("research_participants")
-        .select("code,consented_at").order("code").execute().data
+        .select("code,consented_at").is_("withdrawn_at", "null").order("code").execute().data
     }
 
 
-@router.post("/participants", status_code=201)
-def enroll_participant(body: Enrollment):
+@router.post("/withdrawals")
+def withdraw_participant(body: Withdrawal):
+    """Hapus rekaman mahasiswa dan hentikan perekaman berikutnya untuk akunnya."""
     db = _get_supabase_client()
     accounts = db.table("mahasiswa_accounts").select("mahasiswa_id").eq(
         "email", body.email.strip()
     ).limit(2).execute().data
     if not accounts:
-        raise HTTPException(404, "Akun tidak ditemukan. Peserta perlu login dengan email tersebut dahulu.")
+        raise HTTPException(404, "Akun dengan email tersebut tidak ditemukan.")
     if len(accounts) != 1:
         raise HTTPException(409, "Email terkait dengan lebih dari satu akun.")
-    try:
-        participant = db.table("research_participants").insert({
-            "mahasiswa_id": accounts[0]["mahasiswa_id"],
-            "code": body.code,
-        }).execute().data[0]
-    except APIError as exc:
-        if exc.code == "23505":
-            raise HTTPException(409, "Kode atau akun peserta sudah terdaftar.") from exc
-        raise
-    return {"data": {"code": participant["code"], "consented_at": participant["consented_at"]}}
-
-
-@router.delete("/participants/{code}")
-def withdraw_participant(code: str):
-    _get_supabase_client().table("research_participants").delete().eq("code", code).execute()
-    return {"ok": True}
+    code = db.rpc(
+        "withdraw_research_participant", {"p_account": accounts[0]["mahasiswa_id"]}
+    ).execute().data
+    return {"data": {"code": code}}
 
 
 def period_page(start: date, end: date, code: str | None, before: int | None, export: bool):

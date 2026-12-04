@@ -91,6 +91,11 @@ export default function LoginPage() {
           )}
         </div>}
         {status === 'ready' && <p className="caption login-footnote">Gunakan akun Google Anda untuk masuk.</p>}
+        <p className="caption login-footnote">
+          Website ini digunakan untuk penelitian skripsi. Dengan masuk, Anda setuju pertanyaan dan jawaban
+          Anda direkam dan dipakai sebagai data penelitian tanpa nama, NIM, atau email (diganti kode peserta).
+          Jika tidak ingin datanya dipakai, hubungi pengelola website agar rekaman Anda dihapus.
+        </p>
       </div>
       <p className="caption login-copyright">© 2026 STMIK Widya Cipta Dharma</p>
     </div>

@@ -32,9 +32,9 @@ export type Review = {
 export const loadParticipants = () =>
   adminFetch<{ data: Participant[] }>('/research/participants', { cache: 'no-store' });
 
-export const enrollParticipant = (email: string, code: string) =>
-  adminFetch<{ data: Participant }>('/research/participants', {
-    method: 'POST', body: JSON.stringify({ email, code, confirmed: true }),
+export const withdrawParticipant = (email: string) =>
+  adminFetch<{ data: { code: string } }>('/research/withdrawals', {
+    method: 'POST', body: JSON.stringify({ email, confirmed: true }),
   });
 
 export const loadTurns = (period: Period, before: number | null = null, exportOnly = false) => {
