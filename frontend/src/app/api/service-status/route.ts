@@ -1,5 +1,8 @@
 import { API_BASE_URL } from '../../../lib/apiConfig';
 
+// Cold start Cloud Run bisa mendekati 30 detik.
+export const maxDuration = 60;
+
 export async function GET() {
   const origin = (process.env.BACKEND_ORIGIN || API_BASE_URL).replace(/\/+$/, '');
   let available = false;
@@ -8,7 +11,7 @@ export async function GET() {
     const response = await fetch(`${origin}/health/liveness`, {
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(45_000),
     });
     if (response.ok) {
       const health = await response.json();

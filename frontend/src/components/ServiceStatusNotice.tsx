@@ -14,7 +14,7 @@ export function useServiceStatus() {
     const controller = new AbortController();
     pending.current = controller;
 
-    const timeout = setTimeout(() => controller.abort(), 25_000);
+    const timeout = setTimeout(() => controller.abort(), 50_000);
     let available = false;
     try {
       const response = await fetch('/api/service-status', {
@@ -71,7 +71,7 @@ export default function ServiceStatusNotice({ status, onRetry }: {
         <div role="status">
           <strong>{checking ? 'Menyiapkan layanan chatbot' : 'Server belum bisa dihubungi'}</strong>
           <p>{checking
-            ? 'Halaman akan siap setelah server merespons.'
+            ? 'Server sedang dinyalakan, biasanya kurang dari satu menit.'
             : 'Tunggu sebentar, lalu periksa kembali status server.'}</p>
         </div>
         {!checking && <button type="button" onClick={onRetry}>Periksa lagi</button>}

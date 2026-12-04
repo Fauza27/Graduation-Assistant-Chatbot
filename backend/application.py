@@ -5,7 +5,6 @@ import hmac
 from loguru import logger
  
 from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
  
@@ -18,6 +17,7 @@ from telegram import Update
 from config.settings import get_settings
 from src.bot.application import create_bot, post_init
 from src.services.session_strategy import SessionAccessError
+from src.utils.client_ip import client_ip
 from src.api import ai
 from src.api import health as health_router
 from src.api import auth
@@ -39,7 +39,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
-        response.headers["X-XSS-Protection"] = "1; mode=block"
+        # Filter XSS lama di browser sudah dihapus; "0" mematikan sisa perilakunya.
+        response.headers["X-XSS-Protection"] = "0"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         
         settings = get_settings()
@@ -59,14 +60,14 @@ async def lifespan(app: FastAPI):
 
     get_session_store_strategy()
 
-    if settings.ENVIRONMENT == "production":
-        await asyncio.to_thread(preload_models)
-    else:
-        logger.info("Scheduling AI model warmup in the background")
-        app.state.model_preload_task = asyncio.create_task(
-            asyncio.to_thread(preload_models),
-            name="ai-model-preload",
-        )
+    # Warmup berjalan di background di semua lingkungan supaya server (dan
+    # halaman login) siap lebih cepat saat cold start. Model selesai dimuat
+    # selagi mahasiswa login; komponen yang di-warm memakai cache bersama.
+    logger.info("Scheduling AI model warmup in the background")
+    app.state.model_preload_task = asyncio.create_task(
+        asyncio.to_thread(preload_models),
+        name="ai-model-preload",
+    )
 
     await _start_telegram_bot(app, settings)
 
@@ -100,7 +101,7 @@ async def _start_telegram_bot(app: FastAPI, settings) -> None:
 
 
 async def _stop_model_preload(app: FastAPI) -> None:
-    """Cancel unfinished development warmup before the event loop closes."""
+    """Cancel unfinished model warmup before the event loop closes."""
     task = getattr(app.state, "model_preload_task", None)
     if task is None or task.done():
         return
@@ -130,7 +131,7 @@ def create_app() -> FastAPI:
         redoc_url="/redoc" if settings.ENVIRONMENT != "production" else None,
         lifespan=lifespan,
     )
-    app.state.limiter = Limiter(key_func=get_remote_address, default_limits=[DEFAULT_RATE_LIMIT])
+    app.state.limiter = Limiter(key_func=client_ip, default_limits=[DEFAULT_RATE_LIMIT])
 
     _register_middleware(app)
     _register_routers(app)
@@ -201,11 +202,13 @@ async def _telegram_webhook(request: Request):
 async def _root():
     """Endpoint root sederhana untuk info aplikasi."""
     settings = get_settings()
-    return {
+    info = {
         "message": f"Welcome to {settings.APP_NAME}",
         "version": settings.VERSION,
-        "docs": "/docs",
     }
+    if settings.ENVIRONMENT != "production":
+        info["docs"] = "/docs"
+    return info
 async def _session_access_error_handler(
     request: Request,
     exc: SessionAccessError,

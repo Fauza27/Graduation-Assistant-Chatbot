@@ -232,33 +232,10 @@ _admin_rate_limiter = AdminRateLimiter()
 
 
 def extract_client_ip(request) -> str:
-    """
-    Extract client IP with proxy support.
-    
-    For security, X-Forwarded-For header is only trusted when the request 
-    comes from a configured trusted proxy. Otherwise, attackers could bypass
-    rate limiting by sending fake X-Forwarded-For headers.
-    """
-    from config.settings import get_settings
-    
-    # Get direct connection IP first
-    direct_ip = getattr(request.client, 'host', 'unknown')
-    
-    # Only trust X-Forwarded-For from configured trusted proxies
-    settings = get_settings()
-    trusted_proxies = getattr(settings, 'TRUSTED_PROXIES', ['127.0.0.1', '::1'])
-    
-    if direct_ip in trusted_proxies:
-        forwarded_for = request.headers.get("X-Forwarded-For")
-        if forwarded_for:
-            # Take first IP in chain (original client)
-            client_ip = forwarded_for.split(",")[0].strip()
-            logger.debug(f"Using X-Forwarded-For IP from trusted proxy: {client_ip}")
-            return client_ip
-    
-    # Use direct IP (either no proxy or untrusted proxy)
-    logger.debug(f"Using direct client IP: {direct_ip}")
-    return direct_ip
+    """Extract the client IP added by the Cloud Run proxy (see src.utils.client_ip)."""
+    from src.utils.client_ip import client_ip
+
+    return client_ip(request)
 
 
 def check_admin_login_allowed(username: str, request) -> tuple[bool, str]:
