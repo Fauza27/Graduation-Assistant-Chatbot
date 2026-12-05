@@ -25,11 +25,7 @@ from src.monitoring.errors import (
 from src.monitoring.writer import persist_metrics, persist_quota_rejection
 from src.services.ai_services import chat as chat_service
 from src.services.quota_service import check_and_update_quota
-from src.services.request_guard import (
-    RequestDeadlineExceeded,
-    ServiceBusyError,
-    get_ai_request_guard,
-)
+from src.services.request_guard import RequestDeadlineExceeded, run_with_deadline
 from src.monitoring.tracing import current_trace_id, trace_span
 
 router = APIRouter(prefix="/ai", tags=["AI Chatbot"])
@@ -255,9 +251,7 @@ async def chat_endpoint(body: ChatRequest, request: Request):
             session_id=body.session_id,
             channel=body.channel,
         ):
-            result = await get_ai_request_guard().run(
-                process_chat,
-            )
+            result = await run_with_deadline(process_chat)
 
         return ChatResponse(
             request_id=collector.request_id,
@@ -274,13 +268,6 @@ async def chat_endpoint(body: ChatRequest, request: Request):
         # Handler global menerjemahkan error kepemilikan sesi menjadi HTTP 403.
         _record_endpoint_error(collector, exc, default_status_code=403)
         raise
-    except ServiceBusyError as exc:
-        _record_endpoint_error(collector, exc, default_status_code=503)
-        raise HTTPException(
-            status_code=503,
-            detail="Layanan AI sedang sibuk. Silakan coba lagi sebentar lagi.",
-            headers={"Retry-After": "2"},
-        ) from exc
     except RequestDeadlineExceeded as exc:
         _record_endpoint_error(collector, exc, default_status_code=504)
         raise HTTPException(

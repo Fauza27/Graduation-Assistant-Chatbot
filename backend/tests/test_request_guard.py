@@ -3,41 +3,30 @@ import time
 
 import pytest
 
-from src.monitoring.errors import RequestDeadlineExceeded, ServiceBusyError
-from src.services.request_guard import AIRequestGuard
-from src.monitoring.context import new_collector, clear_current
+from src.monitoring.context import clear_current, get_current, new_collector
+from src.monitoring.errors import RequestDeadlineExceeded
+from src.services.request_guard import run_with_deadline
 
 
 @pytest.mark.asyncio
-async def test_guard_rejects_queue_and_keeps_slot_until_timed_out_work_finishes():
-    guard = AIRequestGuard(max_concurrency=1, queue_timeout=0.05, deadline=0.05)
-
-    first = asyncio.create_task(guard.run(time.sleep, 0.2))
-    await asyncio.sleep(0.01)
-
-    with pytest.raises(ServiceBusyError):
-        await guard.run(lambda: "never-started")
-    with pytest.raises(RequestDeadlineExceeded):
-        await first
-
-    # Thread tetap memegang slot setelah response timeout.
-    with pytest.raises(ServiceBusyError):
-        await guard.run(lambda: "still-busy")
-
-    await asyncio.sleep(0.16)
-    assert await guard.run(lambda: "available") == "available"
-    guard.shutdown()
-
-
-@pytest.mark.asyncio
-async def test_timeout_marks_the_shared_collector_before_background_work_finishes():
-    guard = AIRequestGuard(max_concurrency=1, queue_timeout=0.05, deadline=0.01)
-    collector = new_collector('timeout-test', 'test')
+async def test_returns_result_and_keeps_request_context_in_worker_thread():
+    collector = new_collector("ctx-test", "test")
     try:
-        with pytest.raises(RequestDeadlineExceeded):
-            await guard.run(time.sleep, 0.05)
-        assert collector._response_abandoned.is_set()
-        await asyncio.sleep(0.06)
+        assert await run_with_deadline(lambda: get_current() is collector, timeout=1) is True
+        assert not collector._response_abandoned.is_set()
     finally:
         clear_current()
-        guard.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_timeout_raises_and_marks_response_abandoned():
+    collector = new_collector("timeout-test", "test")
+    try:
+        started = time.perf_counter()
+        with pytest.raises(RequestDeadlineExceeded):
+            await run_with_deadline(lambda: time.sleep(0.3), timeout=0.05)
+        assert time.perf_counter() - started < 0.25
+        assert collector._response_abandoned.is_set()
+        await asyncio.sleep(0.3)
+    finally:
+        clear_current()

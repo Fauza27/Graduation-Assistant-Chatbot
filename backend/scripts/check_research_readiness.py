@@ -107,7 +107,7 @@ def build_report(settings, client=None) -> dict:
         'operational_settings': {name: getattr(settings, name) for name in (
             'USE_DATABASE_SESSIONS', 'ENABLE_REQUEST_METRICS', 'EVALUATION_AGENT_ENABLED',
             'ENABLE_RESEARCH_REVIEW',
-            'REQUEST_TIMEOUT', 'REQUEST_QUEUE_TIMEOUT', 'MAX_CONCURRENT_REQUESTS',
+            'REQUEST_TIMEOUT', 'MAX_CONCURRENT_REQUESTS',
             'RATE_LIMIT_REQUESTS', 'TIMEZONE',
         )},
         'source_documents': documents, 'warnings': warnings,

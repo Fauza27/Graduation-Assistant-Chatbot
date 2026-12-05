@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
 import hmac
  
@@ -60,6 +61,14 @@ async def lifespan(app: FastAPI):
 
     get_session_store_strategy()
 
+    # Thread untuk pekerjaan AI (asyncio.to_thread) sebanyak MAX_CONCURRENT_REQUESTS.
+    asyncio.get_running_loop().set_default_executor(
+        ThreadPoolExecutor(
+            max_workers=settings.MAX_CONCURRENT_REQUESTS,
+            thread_name_prefix="ai-request",
+        )
+    )
+
     # Warmup berjalan di background di semua lingkungan supaya server (dan
     # halaman login) siap lebih cepat saat cold start. Model selesai dimuat
     # selagi mahasiswa login; komponen yang di-warm memakai cache bersama.
@@ -76,9 +85,6 @@ async def lifespan(app: FastAPI):
     await _stop_model_preload(app)
     await _stop_telegram_bot(app)
 
-    from src.services.request_guard import shutdown_ai_request_guard
-
-    shutdown_ai_request_guard()
 
 
 async def _start_telegram_bot(app: FastAPI, settings) -> None:

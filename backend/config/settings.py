@@ -140,7 +140,6 @@ class Settings(BaseSettings):
     # Performance Settings
     MAX_CONCURRENT_REQUESTS: int = Field(default=10, ge=1, le=50)
     REQUEST_TIMEOUT: int = Field(default=30, ge=10, le=120)
-    REQUEST_QUEUE_TIMEOUT: float = Field(default=1.0, ge=0.1, le=30.0)
     
     # Memory Management
     MAX_ACTIVE_SESSIONS: int = Field(default=1000, ge=100, le=10000)
