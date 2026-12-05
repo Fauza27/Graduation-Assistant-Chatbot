@@ -137,9 +137,10 @@ def _authenticate_website_user(request: Request) -> tuple[str, str]:
     # Consistent role validation
     actual_role = payload.get("role")
     if actual_role != "mahasiswa":
+        logger.warning("[chat] Ditolak: role token bukan mahasiswa ({})", actual_role)
         raise HTTPException(
-            status_code=403, 
-            detail=f"Role mahasiswa diperlukan untuk mengakses AI Chatbot, got {actual_role}"
+            status_code=403,
+            detail="Role mahasiswa diperlukan untuk mengakses AI Chatbot",
         )
 
     mahasiswa_id = payload.get("sub")
