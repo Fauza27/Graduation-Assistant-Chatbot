@@ -1,4 +1,4 @@
-.review { display: grid; gap: 16px; padding: 24px; min-width: 0; }
+.review { position: absolute; inset: 0; overflow-y: auto; display: grid; align-content: start; gap: 16px; padding: 24px; min-width: 0; }
 .review h1 { font-size: 24px; margin-bottom: 6px; }
 .review h2 { font-size: 18px; }
 .review p { color: var(--gray-700); }

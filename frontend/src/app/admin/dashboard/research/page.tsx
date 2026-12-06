@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { resolveCitationUrl } from '@/lib/documentSources';
 import {
-  buildResearchCsv, loadContext, loadParticipants, loadTurns, saveReview, withdrawParticipant,
+  buildResearchCsv, loadContext, loadParticipants, loadTurns, saveReview,
 } from '@/lib/researchReview';
 import type { ContextTurn, Disposition, Page, Participant, Period, Review, Turn } from '@/lib/researchReview';
 import styles from './research.module.css';
@@ -25,7 +25,6 @@ const emptyPage = { data: [], next_before: null };
 
 export default function ResearchReviewPage() {
   const [participants, setParticipants] = useState<Participant[]>([]);
-  const [email, setEmail] = useState('');
   const [filter, setFilter] = useState<Period>(() => ({
     start: witaDate.format(new Date(Date.now() - 6 * 86_400_000)),
     end: witaDate.format(new Date()),
@@ -65,22 +64,6 @@ export default function ResearchReviewPage() {
     } finally {
       setBusy(false);
     }
-  }
-
-  function submitWithdrawal(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const address = email.trim();
-    if (!window.confirm('Hapus semua rekaman penelitian milik ' + address + ' dan hentikan perekamannya?')) return;
-    void perform(async () => {
-      const { data } = await withdrawParticipant(address);
-      setParticipants(current => current.filter(participant => participant.code !== data.code));
-      setFilter(current => (current.code === data.code ? { ...current, code: '' } : current));
-      setApplied(null);
-      setTurns(emptyPage);
-      setSelected(null);
-      setEmail('');
-      setNotice('Peserta ' + data.code + ' ditarik. Rekamannya dihapus dan percakapannya tidak direkam lagi.');
-    });
   }
 
   function applyFilter(event: FormEvent<HTMLFormElement>) {
@@ -151,19 +134,9 @@ export default function ResearchReviewPage() {
     <section className={styles.review}>
       <header>
         <h1>Penelaahan Pertanyaan Mahasiswa</h1>
-        <p>Pisahkan pesan latihan dan pengujian, lalu siapkan rekaman untuk pengelompokan topik dan pemeriksaan panduan.</p>
       </header>
       {error && <p className={styles.error} role="alert">{error}</p>}
       {notice && <p className={styles.notice} role="status">{notice}</p>}
-
-      <details className={styles.panel}>
-        <summary>Peserta ({participants.length}) dan penarikan data</summary>
-        <p>Setiap mahasiswa yang login dan bertanya di website otomatis mendapat kode peserta (P-001, P-002, dan seterusnya) sesuai pemberitahuan penelitian di halaman login. Jika mahasiswa meminta datanya tidak dipakai, masukkan email akunnya di bawah.</p>
-        <form className={styles.filters} onSubmit={submitWithdrawal}>
-          <label>Email akun<input className="input" type="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
-          <button className="btn btn-danger" disabled={busy}>Tarik peserta</button>
-        </form>
-      </details>
 
       <section className={styles.panel} aria-label="Filter rekaman">
         <form className={styles.filters} onSubmit={applyFilter}>
