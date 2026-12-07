@@ -130,11 +130,7 @@ async def chat_endpoint(body: ChatRequest, request: Request):
         5. Error diubah menjadi kode HTTP: 403, 503, 504, atau 500.
     """
     # Langkah 1: buku catatan monitoring untuk request ini
-    collector = new_collector(session_id=body.session_id, channel=body.channel, question=body.query)
-    request_id = getattr(request.state, "request_id", None)
-    if isinstance(request_id, str) and request_id:
-        collector.request_id = request_id
-    collector.trace_id = current_trace_id()
+    collector = _start_request_collector(body, request)
     start_stage("validation")
     try:
         # Langkah 2: siapa yang bertanya?
@@ -143,39 +139,11 @@ async def chat_endpoint(body: ChatRequest, request: Request):
         collector.username = username
         end_stage()  # menutup "validation" — kuota & chat_service TIDAK dihitung sebagai validation
 
-        # Langkah 3: pekerjaan yang dijalankan di thread terpisah (run_with_deadline).
-        # Kuota dicek DI DALAM pekerjaan ini, supaya request yang ditolak karena
-        # server penuh tidak ikut mengurangi kuota harian.
-        def process_chat():
-            if mahasiswa_id:
-                _enforce_daily_quota(body, mahasiswa_id)
-            return chat_service(
-                query=body.query,
-                session_id=body.session_id,
-                username=username,
-                channel=body.channel,
-                mahasiswa_id=mahasiswa_id,
-            )
-
-        with trace_span(
-            "chat.process",
-            session_id=body.session_id,
-            channel=body.channel,
-        ):
-            result = await run_with_deadline(process_chat)
+        # Langkah 3: cek kuota + jalankan chat di thread terpisah dengan batas waktu
+        result = await _run_chat_with_deadline(body, mahasiswa_id, username)
 
         # Langkah 4: bungkus hasil menjadi response JSON
-        return ChatResponse(
-            request_id=collector.request_id,
-            answer=result["answer"],
-            num_docs=result["num_docs"],
-            session_id=body.session_id,
-            sources=result.get("sources", []),
-            intent=result.get("intent"),
-            confidence=result.get("confidence"),
-            reasoning=result.get("reasoning"),
-            error=result.get("error"),
-        )
+        return _build_chat_response(collector, body, result)
     # Langkah 5: ubah setiap jenis error menjadi kode HTTP yang sesuai
     except SessionAccessError as exc:
         # Handler global menerjemahkan error kepemilikan sesi menjadi HTTP 403.
@@ -206,6 +174,16 @@ async def chat_endpoint(body: ChatRequest, request: Request):
         )
     finally:
         clear_current()
+
+
+def _start_request_collector(body: ChatRequest, request: Request) -> RequestMetricsCollector:
+    """Buat collector monitoring dan pasang request_id serta trace_id request ini."""
+    collector = new_collector(session_id=body.session_id, channel=body.channel, question=body.query)
+    request_id = getattr(request.state, "request_id", None)
+    if isinstance(request_id, str) and request_id:
+        collector.request_id = request_id
+    collector.trace_id = current_trace_id()
+    return collector
 
 
 def _identify_user(body: ChatRequest, request: Request) -> tuple[str, str]:
@@ -258,6 +236,31 @@ def _authenticate_website_user(request: Request) -> tuple[str, str]:
     return str(mahasiswa_id), username
 
 
+async def _run_chat_with_deadline(body: ChatRequest, mahasiswa_id: str, username: str) -> dict:
+    """Jalankan cek kuota + chat_service di thread terpisah dengan batas waktu.
+
+    Kuota dicek DI DALAM pekerjaan ini, supaya request yang ditolak karena
+    server penuh tidak ikut mengurangi kuota harian.
+    """
+    def process_chat():
+        if mahasiswa_id:
+            _enforce_daily_quota(body, mahasiswa_id)
+        return chat_service(
+            query=body.query,
+            session_id=body.session_id,
+            username=username,
+            channel=body.channel,
+            mahasiswa_id=mahasiswa_id,
+        )
+
+    with trace_span(
+        "chat.process",
+        session_id=body.session_id,
+        channel=body.channel,
+    ):
+        return await run_with_deadline(process_chat)
+
+
 def _enforce_daily_quota(body: ChatRequest, mahasiswa_id: str) -> None:
     """Tolak request (429) jika mahasiswa sudah melampaui kuota harian."""
     quota_allowed = check_and_update_quota(
@@ -276,6 +279,25 @@ def _enforce_daily_quota(body: ChatRequest, mahasiswa_id: str) -> None:
             status_code=429,
             detail=f"Anda telah mencapai batas kuota harian. Maksimal {settings.RATE_LIMIT_REQUESTS} pertanyaan per hari."
         )
+
+
+def _build_chat_response(
+    collector: RequestMetricsCollector,
+    body: ChatRequest,
+    result: dict,
+) -> ChatResponse:
+    """Bungkus hasil chat_service menjadi ChatResponse."""
+    return ChatResponse(
+        request_id=collector.request_id,
+        answer=result["answer"],
+        num_docs=result["num_docs"],
+        session_id=body.session_id,
+        sources=result.get("sources", []),
+        intent=result.get("intent"),
+        confidence=result.get("confidence"),
+        reasoning=result.get("reasoning"),
+        error=result.get("error"),
+    )
 
 
 def _record_endpoint_error(

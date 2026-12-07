@@ -213,20 +213,8 @@ class RAGGenerator:
             history = history[-2:]
 
         context, included_documents = _prepare_context(context_documents)
-        set_field(
-            final_context={
-                "text": context,
-                "document_ids": [
-                    str(_extract_document(document)[1].get("parent_id", ""))
-                    for document in included_documents
-                ],
-                "token_count": count_tokens(context),
-            }
-        )
-        suspicious = contains_suspicious_instruction(question) or contains_suspicious_instruction(context)
-        if suspicious:
-            set_field(prompt_injection_detected=True)
-            logger.warning("Potential prompt injection pattern detected")
+        _record_final_context(context, included_documents)
+        _flag_prompt_injection(question, context)
 
         token_estimates = estimate_prompt_tokens(
             question=question,
@@ -246,17 +234,7 @@ class RAGGenerator:
             ta_guide_unselected=ta_guide_unselected,
         )
 
-        try:
-            response = get_llm().invoke(messages)
-            answer = postprocess_answer(response.content)
-            set_field(answer=answer)
-        except Exception as e:
-            logger.error(
-                "LLM generation failed for question '{}': {}",
-                text_for_log(question, preview_length=60),
-                str(e),
-            )
-            raise
+        response, answer = _invoke_llm(messages, question)
 
         usage = record_llm_usage(
             response=response,
@@ -280,6 +258,44 @@ class RAGGenerator:
         )
 
         return result
+
+
+def _record_final_context(context: str, included_documents: list) -> None:
+    """Catat konteks akhir yang dikirim ke LLM ke collector monitoring."""
+    set_field(
+        final_context={
+            "text": context,
+            "document_ids": [
+                str(_extract_document(document)[1].get("parent_id", ""))
+                for document in included_documents
+            ],
+            "token_count": count_tokens(context),
+        }
+    )
+
+
+def _flag_prompt_injection(question: str, context: str) -> None:
+    """Tandai request jika pertanyaan atau konteks memuat pola prompt injection."""
+    suspicious = contains_suspicious_instruction(question) or contains_suspicious_instruction(context)
+    if suspicious:
+        set_field(prompt_injection_detected=True)
+        logger.warning("Potential prompt injection pattern detected")
+
+
+def _invoke_llm(messages: list, question: str) -> tuple[Any, str]:
+    """Panggil LLM dan kembalikan (response mentah, jawaban yang sudah dirapikan)."""
+    try:
+        response = get_llm().invoke(messages)
+        answer = postprocess_answer(response.content)
+        set_field(answer=answer)
+    except Exception as e:
+        logger.error(
+            "LLM generation failed for question '{}': {}",
+            text_for_log(question, preview_length=60),
+            str(e),
+        )
+        raise
+    return response, answer
 
 
 def generate_answer(
