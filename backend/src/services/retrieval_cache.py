@@ -13,15 +13,10 @@ from cachetools import TTLCache
 from loguru import logger
 
 
-@lru_cache(maxsize=1)
-def _get_supabase_client():
-    """Reuse the service client, but never cache the knowledge revision."""
-    from supabase import create_client
-
-    from config.settings import get_settings
-
-    settings = get_settings()
-    return create_client(settings.supabase_url, settings.supabase_service_key)
+@dataclass
+class RetrievalCacheEntry:
+    documents: list[dict]
+    metrics: dict[str, Any]
 
 
 def read_knowledge_revision() -> int:
@@ -43,10 +38,15 @@ def read_knowledge_revision() -> int:
     return revision
 
 
-@dataclass
-class RetrievalCacheEntry:
-    documents: list[dict]
-    metrics: dict[str, Any]
+@lru_cache(maxsize=1)
+def _get_supabase_client():
+    """Reuse the service client, but never cache the knowledge revision."""
+    from supabase import create_client
+
+    from config.settings import get_settings
+
+    settings = get_settings()
+    return create_client(settings.supabase_url, settings.supabase_service_key)
 
 
 class RevisionedRetrievalCache:
@@ -67,16 +67,6 @@ class RevisionedRetrievalCache:
         self._revision_reader = revision_reader
         self._entries = TTLCache(maxsize=maxsize, ttl=ttl)
         self._lock = Lock()
-
-    def _read_revision(self) -> int | None:
-        try:
-            return self._revision_reader()
-        except Exception as exc:
-            logger.warning(
-                "Retrieval cache bypassed: knowledge revision unavailable ({})",
-                type(exc).__name__,
-            )
-            return None
 
     def lookup(
         self, resolved_query: str, original_question: str
@@ -108,3 +98,13 @@ class RevisionedRetrievalCache:
             # Generation and monitoring can mutate their copies independently.
             self._entries[key] = deepcopy(entry)
         return True
+
+    def _read_revision(self) -> int | None:
+        try:
+            return self._revision_reader()
+        except Exception as exc:
+            logger.warning(
+                "Retrieval cache bypassed: knowledge revision unavailable ({})",
+                type(exc).__name__,
+            )
+            return None

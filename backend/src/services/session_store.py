@@ -26,13 +26,6 @@ settings = get_settings()
 DEFAULT_CACHE_SIZE = 50
 
 
-def _for_session_owner(query, session_id: str, owner_id: Optional[str]):
-    query = query.eq("session_id", session_id)
-    if owner_id is None:
-        return query.is_("mahasiswa_id", "null")
-    return query.eq("mahasiswa_id", owner_id)
-
-
 @dataclass
 class CachedSession:
     """Session yang disimpan sementara di memory."""
@@ -134,6 +127,35 @@ class DatabaseSessionStore:
 
         self._test_connection()
 
+    @staticmethod
+    def _create_supabase_client() -> Client:
+        return create_client(
+            settings.supabase_url,
+            settings.supabase_service_key,
+        )
+
+    def _test_connection(self) -> None:
+        try:
+            (
+                self._supabase
+                .table("conversation_sessions")
+                .select("session_id")
+                .limit(1)
+                .execute()
+            )
+
+            logger.info(
+                "Database session store initialized successfully"
+            )
+
+        except Exception as exc:
+            logger.error(
+                f"Failed to connect to session database: {exc}"
+            )
+            raise RuntimeError(
+                f"Session database connection failed: {exc}"
+            ) from exc
+
     def load_memory(
         self,
         session_id: str,
@@ -157,6 +179,105 @@ class DatabaseSessionStore:
             self._update_last_access(session_id, owner.owner_id)
 
         return memory
+
+    def _load_from_cache(
+        self,
+        session_id: str,
+        mahasiswa_id: Optional[str],
+    ) -> Optional[ConversationMemory]:
+        return self._cache.get(
+            session_id=session_id,
+            owner_id=mahasiswa_id,
+        )
+
+    def _load_from_database(
+        self,
+        session_id: str,
+        mahasiswa_id: Optional[str],
+    ) -> tuple[ConversationMemory, _OwnerLookup]:
+        """
+        Load session dari database.
+
+        Membedakan dua kondisi:
+        - Session tidak ditemukan (PostgREST PGRST116): kembalikan memory baru.
+        - Error lain (koneksi, timeout, dsb): re-raise exception asli agar
+          classify_exception mengenali error Supabase dengan presisi.
+        """
+        try:
+            result = (
+                self._supabase
+                .table("conversation_sessions")
+                .select("turns, mahasiswa_id")
+                .eq("session_id", session_id)
+                .single()
+                .execute()
+            )
+
+        except Exception as exc:
+            exc_str = str(exc)
+
+            # PGRST116 = "The result contains 0 rows" dari PostgREST —
+            # ini bukan error, hanya sesi baru.
+            if "PGRST116" in exc_str or "contains 0 rows" in exc_str:
+                logger.debug(
+                    f"Session {session_id} not found in database, "
+                    "creating new memory"
+                )
+                result = None
+            else:
+                logger.error(
+                    f"Database error while loading session {session_id}: {exc}"
+                )
+                raise
+
+        data = result.data if result is not None else None
+
+        if not data:
+            verify_new_session_id(session_id, mahasiswa_id)
+            return create_conversation_memory(), _OwnerLookup(False, None)
+
+        owner_id = data.get("mahasiswa_id")
+
+        verify_session_owner(
+            session_owner_id=owner_id,
+            requested_owner_id=mahasiswa_id,
+        )
+
+        turns = data.get("turns")
+
+        if not turns:
+            return (
+                create_conversation_memory(),
+                _OwnerLookup(True, owner_id),
+            )
+
+        memory = ConversationMemory.from_dict(
+            turns,
+            **get_memory_config(),
+        )
+
+        return memory, _OwnerLookup(True, owner_id)
+
+    def _update_last_access(self, session_id: str, owner_id: Optional[str]) -> None:
+        """Update timestamp tanpa menggagalkan operasi utama."""
+
+        try:
+            update = (
+                self._supabase
+                .table("conversation_sessions")
+                .update({
+                    "last_access": datetime.now(
+                        timezone.utc
+                    ).isoformat()
+                })
+            )
+            _for_session_owner(update, session_id, owner_id).execute()
+
+        except Exception as exc:
+            logger.debug(
+                f"Failed to update last_access "
+                f"for {session_id}: {exc}"
+            )
 
     def save_memory(
         self,
@@ -220,6 +341,28 @@ class DatabaseSessionStore:
             )
             raise
 
+    @staticmethod
+    def _build_session_payload(
+        session_id: str,
+        memory: ConversationMemory,
+        channel: str,
+        mahasiswa_id: Optional[str],
+    ) -> Dict[str, Any]:
+
+        payload = {
+            "session_id": session_id,
+            "turns": memory.to_dict(),
+            "channel": channel,
+            "last_access": datetime.now(
+                timezone.utc
+            ).isoformat(),
+        }
+
+        if mahasiswa_id:
+            payload["mahasiswa_id"] = mahasiswa_id
+
+        return payload
+
     def delete_session(
         self,
         session_id: str,
@@ -268,12 +411,51 @@ class DatabaseSessionStore:
             )
             return False
 
-    def cleanup_cache(self) -> int:
-        """Kosongkan LRU cache tanpa menghapus session dari database."""
-        cleaned_count = self._cache.clear()
-        if cleaned_count:
-            logger.info("Cleared {} session(s) from LRU cache", cleaned_count)
-        return cleaned_count
+    def _get_existing_owner(
+        self,
+        session_id: str,
+    ) -> _OwnerLookup:
+        """
+        Baca status keberadaan dan owner_id sesi dari cache (fast-path)
+        atau database (slow-path).
+
+        Mengembalikan _OwnerLookup(found=False, owner_id=None) jika sesi
+        belum pernah ada, sehingga caller bisa membedakan antara
+        "sesi belum ada" dan "sesi ada tanpa owner (Telegram)".
+        """
+        # Fast-path: cek cache memory tanpa network trip.
+        cached_entry = self._cache.peek_entry(session_id)
+        if cached_entry is not None:
+            return _OwnerLookup(found=True, owner_id=cached_entry.owner_id)
+
+        # Slow-path: query database.
+        try:
+            result = (
+                self._supabase
+                .table("conversation_sessions")
+                .select("mahasiswa_id")
+                .eq("session_id", session_id)
+                .single()
+                .execute()
+            )
+
+        except Exception as exc:
+            exc_str = str(exc)
+
+            # PGRST116 = "The result contains 0 rows" dari PostgREST —
+            # session memang belum ada, bukan error koneksi.
+            if "PGRST116" in exc_str or "contains 0 rows" in exc_str:
+                return _OwnerLookup(found=False, owner_id=None)
+
+            logger.error(
+                f"Failed to read owner for session {session_id}: {exc}"
+            )
+            raise
+
+        if not result.data:
+            return _OwnerLookup(found=False, owner_id=None)
+
+        return _OwnerLookup(found=True, owner_id=result.data.get("mahasiswa_id"))
 
     def cleanup_idle_sessions(
         self,
@@ -282,6 +464,13 @@ class DatabaseSessionStore:
         """Alias lama untuk cleanup cache; ``ttl_seconds`` tidak lagi dipakai."""
         del ttl_seconds
         return self.cleanup_cache()
+
+    def cleanup_cache(self) -> int:
+        """Kosongkan LRU cache tanpa menghapus session dari database."""
+        cleaned_count = self._cache.clear()
+        if cleaned_count:
+            logger.info("Cleared {} session(s) from LRU cache", cleaned_count)
+        return cleaned_count
 
     def get_session_stats(self) -> Dict[str, Any]:
         """Ambil statistik session dari database dan cache."""
@@ -409,202 +598,6 @@ class DatabaseSessionStore:
             )
             return None
 
-    @staticmethod
-    def _create_supabase_client() -> Client:
-        return create_client(
-            settings.supabase_url,
-            settings.supabase_service_key,
-        )
-
-    def _test_connection(self) -> None:
-        try:
-            (
-                self._supabase
-                .table("conversation_sessions")
-                .select("session_id")
-                .limit(1)
-                .execute()
-            )
-
-            logger.info(
-                "Database session store initialized successfully"
-            )
-
-        except Exception as exc:
-            logger.error(
-                f"Failed to connect to session database: {exc}"
-            )
-            raise RuntimeError(
-                f"Session database connection failed: {exc}"
-            ) from exc
-
-    def _get_existing_owner(
-        self,
-        session_id: str,
-    ) -> _OwnerLookup:
-        """
-        Baca status keberadaan dan owner_id sesi dari cache (fast-path)
-        atau database (slow-path).
-
-        Mengembalikan _OwnerLookup(found=False, owner_id=None) jika sesi
-        belum pernah ada, sehingga caller bisa membedakan antara
-        "sesi belum ada" dan "sesi ada tanpa owner (Telegram)".
-        """
-        # Fast-path: cek cache memory tanpa network trip.
-        cached_entry = self._cache.peek_entry(session_id)
-        if cached_entry is not None:
-            return _OwnerLookup(found=True, owner_id=cached_entry.owner_id)
-
-        # Slow-path: query database.
-        try:
-            result = (
-                self._supabase
-                .table("conversation_sessions")
-                .select("mahasiswa_id")
-                .eq("session_id", session_id)
-                .single()
-                .execute()
-            )
-
-        except Exception as exc:
-            exc_str = str(exc)
-
-            # PGRST116 = "The result contains 0 rows" dari PostgREST —
-            # session memang belum ada, bukan error koneksi.
-            if "PGRST116" in exc_str or "contains 0 rows" in exc_str:
-                return _OwnerLookup(found=False, owner_id=None)
-
-            logger.error(
-                f"Failed to read owner for session {session_id}: {exc}"
-            )
-            raise
-
-        if not result.data:
-            return _OwnerLookup(found=False, owner_id=None)
-
-        return _OwnerLookup(found=True, owner_id=result.data.get("mahasiswa_id"))
-
-    def _load_from_database(
-        self,
-        session_id: str,
-        mahasiswa_id: Optional[str],
-    ) -> tuple[ConversationMemory, _OwnerLookup]:
-        """
-        Load session dari database.
-
-        Membedakan dua kondisi:
-        - Session tidak ditemukan (PostgREST PGRST116): kembalikan memory baru.
-        - Error lain (koneksi, timeout, dsb): re-raise exception asli agar
-          classify_exception mengenali error Supabase dengan presisi.
-        """
-        try:
-            result = (
-                self._supabase
-                .table("conversation_sessions")
-                .select("turns, mahasiswa_id")
-                .eq("session_id", session_id)
-                .single()
-                .execute()
-            )
-
-        except Exception as exc:
-            exc_str = str(exc)
-
-            # PGRST116 = "The result contains 0 rows" dari PostgREST —
-            # ini bukan error, hanya sesi baru.
-            if "PGRST116" in exc_str or "contains 0 rows" in exc_str:
-                logger.debug(
-                    f"Session {session_id} not found in database, "
-                    "creating new memory"
-                )
-                result = None
-            else:
-                logger.error(
-                    f"Database error while loading session {session_id}: {exc}"
-                )
-                raise
-
-        data = result.data if result is not None else None
-
-        if not data:
-            verify_new_session_id(session_id, mahasiswa_id)
-            return create_conversation_memory(), _OwnerLookup(False, None)
-
-        owner_id = data.get("mahasiswa_id")
-
-        verify_session_owner(
-            session_owner_id=owner_id,
-            requested_owner_id=mahasiswa_id,
-        )
-
-        turns = data.get("turns")
-
-        if not turns:
-            return (
-                create_conversation_memory(),
-                _OwnerLookup(True, owner_id),
-            )
-
-        memory = ConversationMemory.from_dict(
-            turns,
-            **get_memory_config(),
-        )
-
-        return memory, _OwnerLookup(True, owner_id)
-
-    def _load_from_cache(
-        self,
-        session_id: str,
-        mahasiswa_id: Optional[str],
-    ) -> Optional[ConversationMemory]:
-        return self._cache.get(
-            session_id=session_id,
-            owner_id=mahasiswa_id,
-        )
-
-    @staticmethod
-    def _build_session_payload(
-        session_id: str,
-        memory: ConversationMemory,
-        channel: str,
-        mahasiswa_id: Optional[str],
-    ) -> Dict[str, Any]:
-
-        payload = {
-            "session_id": session_id,
-            "turns": memory.to_dict(),
-            "channel": channel,
-            "last_access": datetime.now(
-                timezone.utc
-            ).isoformat(),
-        }
-
-        if mahasiswa_id:
-            payload["mahasiswa_id"] = mahasiswa_id
-
-        return payload
-
-    def _update_last_access(self, session_id: str, owner_id: Optional[str]) -> None:
-        """Update timestamp tanpa menggagalkan operasi utama."""
-
-        try:
-            update = (
-                self._supabase
-                .table("conversation_sessions")
-                .update({
-                    "last_access": datetime.now(
-                        timezone.utc
-                    ).isoformat()
-                })
-            )
-            _for_session_owner(update, session_id, owner_id).execute()
-
-        except Exception as exc:
-            logger.debug(
-                f"Failed to update last_access "
-                f"for {session_id}: {exc}"
-            )
-
 
 def get_session_store() -> DatabaseSessionStore:
     """
@@ -614,3 +607,10 @@ def get_session_store() -> DatabaseSessionStore:
     dan endpoint yang memerlukan akses langsung ke database.
     """
     return DatabaseSessionStore()
+
+
+def _for_session_owner(query, session_id: str, owner_id: Optional[str]):
+    query = query.eq("session_id", session_id)
+    if owner_id is None:
+        return query.is_("mahasiswa_id", "null")
+    return query.eq("mahasiswa_id", owner_id)

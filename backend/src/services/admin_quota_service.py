@@ -40,7 +40,7 @@ class AdminRateLimiter:
     - Exponential backoff untuk repeated failures
     - Thread-safe operations
     """
-    
+
     def __init__(
         self,
         max_attempts_per_username: int = 5,
@@ -66,7 +66,7 @@ class AdminRateLimiter:
             f"{window_seconds}s window, "
             f"{lockout_duration}s lockout"
         )
-    
+
     def is_allowed(self, username: str, ip_address: str) -> tuple[bool, str]:
         """
         Check if login attempt is allowed.
@@ -111,7 +111,7 @@ class AdminRateLimiter:
                 return False, f"Too many failed attempts from IP {ip_address}"
             
             return True, ""
-    
+
     def record_attempt(
         self, 
         username: str, 
@@ -174,7 +174,29 @@ class AdminRateLimiter:
                     f"Admin login failed: {username} from {ip_address} "
                     f"(attempt {username_failures}/{self.max_attempts_per_username})"
                 )
-    
+
+    def get_stats(self) -> Dict[str, any]:
+        """Get current rate limiter statistics."""
+        now = time.time()
+        
+        with self._lock:
+            self._cleanup_expired_attempts(now)
+            
+            active_lockouts = {
+                key: int(lockout_until - now)
+                for key, lockout_until in self._lockouts.items()
+                if now < lockout_until
+            }
+            
+            return {
+                "active_lockouts": active_lockouts,
+                "tracked_usernames": len(self._username_attempts),
+                "tracked_ips": len(self._ip_attempts),
+                "total_recent_attempts": sum(
+                    len(attempts) for attempts in self._username_attempts.values()
+                ),
+            }
+
     def _cleanup_expired_attempts(self, now: float) -> None:
         """Remove old attempts and expired lockouts."""
         cutoff = now - self.window_seconds
@@ -203,39 +225,10 @@ class AdminRateLimiter:
         ]
         for key in expired_lockouts:
             del self._lockouts[key]
-    
-    def get_stats(self) -> Dict[str, any]:
-        """Get current rate limiter statistics."""
-        now = time.time()
-        
-        with self._lock:
-            self._cleanup_expired_attempts(now)
-            
-            active_lockouts = {
-                key: int(lockout_until - now)
-                for key, lockout_until in self._lockouts.items()
-                if now < lockout_until
-            }
-            
-            return {
-                "active_lockouts": active_lockouts,
-                "tracked_usernames": len(self._username_attempts),
-                "tracked_ips": len(self._ip_attempts),
-                "total_recent_attempts": sum(
-                    len(attempts) for attempts in self._username_attempts.values()
-                ),
-            }
 
 
 # Global instance
 _admin_rate_limiter = AdminRateLimiter()
-
-
-def extract_client_ip(request) -> str:
-    """Extract the client IP added by the Cloud Run proxy (see src.utils.client_ip)."""
-    from src.utils.client_ip import client_ip
-
-    return client_ip(request)
 
 
 def check_admin_login_allowed(username: str, request) -> tuple[bool, str]:
@@ -253,6 +246,13 @@ def record_admin_login_attempt(username: str, request, success: bool) -> None:
     """Record admin login attempt with proper IP extraction."""
     ip_address = extract_client_ip(request)
     _admin_rate_limiter.record_attempt(username, ip_address, success)
+
+
+def extract_client_ip(request) -> str:
+    """Extract the client IP added by the Cloud Run proxy (see src.utils.client_ip)."""
+    from src.utils.client_ip import client_ip
+
+    return client_ip(request)
 
 
 def get_admin_rate_limiter_stats() -> Dict[str, any]:

@@ -65,56 +65,10 @@ PHRASE_EQUIVALENTS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _replace_token(
-    text: str,
-    token: str,
-    replacement: str,
-    *,
-    case_sensitive: bool,
-) -> str | None:
-    """Replace one complete token and return a changed query variant."""
+def expand_query_smart(question: str) -> str:
+    """Backward-compatible wrapper used by ``HybridSearcher``."""
 
-    flags = 0 if case_sensitive else re.IGNORECASE
-    replaced, count = re.subn(
-        rf"\b{re.escape(token)}\b",
-        replacement,
-        text,
-        count=1,
-        flags=flags,
-    )
-    return replaced if count else None
-
-
-def _replace_phrase(
-    text: str,
-    phrase: str,
-    replacement: str,
-) -> str | None:
-    """Replace one complete phrase case-insensitively."""
-
-    replaced, count = re.subn(
-        rf"(?<!\w){re.escape(phrase)}(?!\w)",
-        replacement,
-        text,
-        count=1,
-        flags=re.IGNORECASE,
-    )
-    return replaced if count else None
-
-
-def _append_variant(
-    variants: list[str],
-    candidate: str | None,
-) -> None:
-    """Append one normalized, unique alternative within the safety cap."""
-
-    if candidate is None or len(variants) >= MAX_QUERY_VARIANTS:
-        return
-
-    normalized = re.sub(r"\s+", " ", candidate).strip()
-    existing = {variant.casefold() for variant in variants}
-    if normalized and normalized.casefold() not in existing:
-        variants.append(normalized)
+    return expand_query(question)
 
 
 def expand_query(question: str) -> str:
@@ -175,7 +129,53 @@ def expand_query(question: str) -> str:
     return expanded
 
 
-def expand_query_smart(question: str) -> str:
-    """Backward-compatible wrapper used by ``HybridSearcher``."""
+def _append_variant(
+    variants: list[str],
+    candidate: str | None,
+) -> None:
+    """Append one normalized, unique alternative within the safety cap."""
 
-    return expand_query(question)
+    if candidate is None or len(variants) >= MAX_QUERY_VARIANTS:
+        return
+
+    normalized = re.sub(r"\s+", " ", candidate).strip()
+    existing = {variant.casefold() for variant in variants}
+    if normalized and normalized.casefold() not in existing:
+        variants.append(normalized)
+
+
+def _replace_token(
+    text: str,
+    token: str,
+    replacement: str,
+    *,
+    case_sensitive: bool,
+) -> str | None:
+    """Replace one complete token and return a changed query variant."""
+
+    flags = 0 if case_sensitive else re.IGNORECASE
+    replaced, count = re.subn(
+        rf"\b{re.escape(token)}\b",
+        replacement,
+        text,
+        count=1,
+        flags=flags,
+    )
+    return replaced if count else None
+
+
+def _replace_phrase(
+    text: str,
+    phrase: str,
+    replacement: str,
+) -> str | None:
+    """Replace one complete phrase case-insensitively."""
+
+    replaced, count = re.subn(
+        rf"(?<!\w){re.escape(phrase)}(?!\w)",
+        replacement,
+        text,
+        count=1,
+        flags=re.IGNORECASE,
+    )
+    return replaced if count else None

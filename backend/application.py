@@ -2,19 +2,19 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
 import hmac
- 
+
 from loguru import logger
- 
+
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
- 
+
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from telegram import Update
- 
+
 from config.settings import get_settings
 from src.bot.application import create_bot, post_init
 from src.services.session_strategy import SessionAccessError
@@ -47,6 +47,29 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         if settings.ENVIRONMENT == "production":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
+
+
+def create_app() -> FastAPI:
+    """Buat dan konfigurasikan instance FastAPI."""
+    settings = get_settings()
+    app = FastAPI(
+        title=settings.APP_NAME,
+        version=settings.VERSION,
+        description="Chatbot asisten yang mampu menjawab pertanyaan terkait KKP/PI/Skripsi dan non skripsi",
+        docs_url="/docs" if settings.ENVIRONMENT != "production" else None,
+        redoc_url="/redoc" if settings.ENVIRONMENT != "production" else None,
+        lifespan=lifespan,
+    )
+    app.state.limiter = Limiter(key_func=client_ip, default_limits=[DEFAULT_RATE_LIMIT])
+
+    _register_middleware(app)
+    _register_routers(app)
+
+    from src.monitoring.tracing import configure_telemetry
+    configure_telemetry(app)
+ 
+    return app
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -83,7 +106,6 @@ async def lifespan(app: FastAPI):
 
     await _stop_model_preload(app)
     await _stop_telegram_bot(app)
-
 
 
 async def _start_telegram_bot(app: FastAPI, settings) -> None:
@@ -125,26 +147,7 @@ async def _stop_telegram_bot(app: FastAPI) -> None:
         except Exception:
             logger.exception("Error shutting down Telegram bot")
 
-def create_app() -> FastAPI:
-    """Buat dan konfigurasikan instance FastAPI."""
-    settings = get_settings()
-    app = FastAPI(
-        title=settings.APP_NAME,
-        version=settings.VERSION,
-        description="Chatbot asisten yang mampu menjawab pertanyaan terkait KKP/PI/Skripsi dan non skripsi",
-        docs_url="/docs" if settings.ENVIRONMENT != "production" else None,
-        redoc_url="/redoc" if settings.ENVIRONMENT != "production" else None,
-        lifespan=lifespan,
-    )
-    app.state.limiter = Limiter(key_func=client_ip, default_limits=[DEFAULT_RATE_LIMIT])
 
-    _register_middleware(app)
-    _register_routers(app)
-
-    from src.monitoring.tracing import configure_telemetry
-    configure_telemetry(app)
- 
-    return app
 def _register_middleware(app: FastAPI) -> None:
     """Daftarkan middleware: security headers, rate limiting, dan CORS."""
     app.add_middleware(SecurityHeadersMiddleware)
@@ -164,6 +167,22 @@ def _register_middleware(app: FastAPI) -> None:
         allow_headers=["*"],
         expose_headers=["X-Request-ID", "X-Trace-ID"],
     )
+
+
+async def _session_access_error_handler(
+    request: Request,
+    exc: SessionAccessError,
+) -> JSONResponse:
+    """Terjemahkan SessionAccessError ke HTTP 403."""
+    logger.warning(str(exc))
+    return JSONResponse(
+        status_code=403,
+        content={
+            "detail": "Akses ditolak: Anda tidak memiliki akses ke sesi ini."
+        },
+    )
+
+
 def _register_routers(app: FastAPI) -> None:
     """Daftarkan semua router API beserta endpoint webhook Telegram dan root."""
     app.include_router(ai.router, prefix=API_PREFIX)
@@ -183,6 +202,8 @@ def _register_routers(app: FastAPI) -> None:
         include_in_schema=False,
     )
     app.add_api_route("/", _root, methods=["GET"])
+
+
 async def _telegram_webhook(request: Request):
     """Terima update dari Telegram; verifikasi secret token sebelum diproses."""
     settings = get_settings()
@@ -202,7 +223,8 @@ async def _telegram_webhook(request: Request):
     await bot_app.process_update(update)
  
     return JSONResponse(content={"ok": True})
- 
+
+
 async def _root():
     """Endpoint root sederhana untuk info aplikasi."""
     settings = get_settings()
@@ -213,15 +235,3 @@ async def _root():
     if settings.ENVIRONMENT != "production":
         info["docs"] = "/docs"
     return info
-async def _session_access_error_handler(
-    request: Request,
-    exc: SessionAccessError,
-) -> JSONResponse:
-    """Terjemahkan SessionAccessError ke HTTP 403."""
-    logger.warning(str(exc))
-    return JSONResponse(
-        status_code=403,
-        content={
-            "detail": "Akses ditolak: Anda tidak memiliki akses ke sesi ini."
-        },
-    )

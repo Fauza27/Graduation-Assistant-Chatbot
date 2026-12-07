@@ -65,45 +65,41 @@ class Document:
     chapters: list[DocumentSection]
 
 
-def format_pages_for_frontend(pages: Any) -> str:
+def list_knowledge_tree_readable(supabase: Client) -> Dict[str, Any]:
     """
-    Convert database pages array to user-friendly string with smart sorting.
+    Build complete knowledge tree with maximum readability.
     
-    Examples:
-        ["1", "2"] -> "1, 2"
-        ["12-13"] -> "12-13"
-        ["2", "1", "10"] -> "1, 2, 10"  # Sorted numerically
-        None -> ""
+    This function breaks down the complex tree-building logic into
+    clear, understandable steps:
+    
+    1. Fetch raw data from database
+    2. Build parent-to-source mapping
+    3. Group children by parent
+    4. Organize by domain and source
+    5. Format for API response
     """
-    if not pages:
-        return ""
-    if isinstance(pages, list):
-        # Apply smart sorting before joining
-        sorted_pages = sorted(pages, key=_smart_page_sort_key)
-        return ", ".join(str(page) for page in sorted_pages)
-    return str(pages)
-
-
-def calculate_last_updated_time(
-    parents_data: list[dict[str, Any]],
-    children_data: list[dict[str, Any]],
-) -> str | None:
-    """
-    Find the most recent update time from both parents and children.
-    """
-    all_timestamps = []
+    # Step 1: Get raw data
+    parents_data, children_data = get_knowledge_tree_data(supabase)
     
-    # Collect parent timestamps
-    for parent in parents_data:
-        if parent.get("updated_at"):
-            all_timestamps.append(parent["updated_at"])
+    # Step 2: Build helper mappings
+    parent_to_source = build_parent_source_mapping(children_data)
+    children_by_parent = group_children_by_parent(children_data)
     
-    # Collect children timestamps
-    for child in children_data:
-        if child.get("updated_at"):
-            all_timestamps.append(child["updated_at"])
+    # Step 3: Organize into tree structure
+    documents_tree = organize_documents_by_domain_and_source(
+        parents_data, parent_to_source, children_by_parent
+    )
     
-    return max(all_timestamps) if all_timestamps else None
+    # Step 4: Calculate summary statistics
+    summary = ChunkSummary(
+        total_documents=len(documents_tree),
+        total_parents=len(parents_data),
+        total_children=len(children_data),
+        last_updated_at=calculate_last_updated_time(parents_data, children_data)
+    )
+    
+    # Step 5: Format response
+    return format_knowledge_tree_response(documents_tree, summary)
 
 
 # === MAIN FUNCTIONS ===
@@ -237,6 +233,28 @@ def organize_documents_by_domain_and_source(
     return documents_tree
 
 
+def calculate_last_updated_time(
+    parents_data: list[dict[str, Any]],
+    children_data: list[dict[str, Any]],
+) -> str | None:
+    """
+    Find the most recent update time from both parents and children.
+    """
+    all_timestamps = []
+    
+    # Collect parent timestamps
+    for parent in parents_data:
+        if parent.get("updated_at"):
+            all_timestamps.append(parent["updated_at"])
+    
+    # Collect children timestamps
+    for child in children_data:
+        if child.get("updated_at"):
+            all_timestamps.append(child["updated_at"])
+    
+    return max(all_timestamps) if all_timestamps else None
+
+
 def format_knowledge_tree_response(
     documents_tree: Dict[Tuple[str, str], Dict[str, List[ParentChunk]]],
     summary: ChunkSummary
@@ -285,43 +303,6 @@ def format_knowledge_tree_response(
         },
         "documents": documents_list
     }
-
-
-def list_knowledge_tree_readable(supabase: Client) -> Dict[str, Any]:
-    """
-    Build complete knowledge tree with maximum readability.
-    
-    This function breaks down the complex tree-building logic into
-    clear, understandable steps:
-    
-    1. Fetch raw data from database
-    2. Build parent-to-source mapping
-    3. Group children by parent
-    4. Organize by domain and source
-    5. Format for API response
-    """
-    # Step 1: Get raw data
-    parents_data, children_data = get_knowledge_tree_data(supabase)
-    
-    # Step 2: Build helper mappings
-    parent_to_source = build_parent_source_mapping(children_data)
-    children_by_parent = group_children_by_parent(children_data)
-    
-    # Step 3: Organize into tree structure
-    documents_tree = organize_documents_by_domain_and_source(
-        parents_data, parent_to_source, children_by_parent
-    )
-    
-    # Step 4: Calculate summary statistics
-    summary = ChunkSummary(
-        total_documents=len(documents_tree),
-        total_parents=len(parents_data),
-        total_children=len(children_data),
-        last_updated_at=calculate_last_updated_time(parents_data, children_data)
-    )
-    
-    # Step 5: Format response
-    return format_knowledge_tree_response(documents_tree, summary)
 
 
 def get_chunk_detail_readable(child_id: str, supabase: Client) -> Dict[str, Any]:
@@ -382,6 +363,25 @@ def get_chunk_detail_readable(child_id: str, supabase: Client) -> Dict[str, Any]
     }
 
 
+def format_pages_for_frontend(pages: Any) -> str:
+    """
+    Convert database pages array to user-friendly string with smart sorting.
+    
+    Examples:
+        ["1", "2"] -> "1, 2"
+        ["12-13"] -> "12-13"
+        ["2", "1", "10"] -> "1, 2, 10"  # Sorted numerically
+        None -> ""
+    """
+    if not pages:
+        return ""
+    if isinstance(pages, list):
+        # Apply smart sorting before joining
+        sorted_pages = sorted(pages, key=_smart_page_sort_key)
+        return ", ".join(str(page) for page in sorted_pages)
+    return str(pages)
+
+
 def get_chunk_edit_status(child_id: str, supabase: Client) -> Optional[Dict[str, Any]]:
     """
     Get the latest edit/reembedding status for a chunk.
@@ -405,7 +405,6 @@ def get_chunk_edit_status(child_id: str, supabase: Client) -> Optional[Dict[str,
         "edited_at": log_entry["edited_at"],
         "reembedded_at": log_entry.get("reembedded_at")
     }
-
 
 
 # Stable API names; writes are isolated from the read-only tree/detail helpers.

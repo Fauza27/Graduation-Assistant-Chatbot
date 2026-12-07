@@ -65,441 +65,6 @@ _RETRIEVAL_METRIC_FIELDS = (
 )
 
 
-@functools.lru_cache(maxsize=1)
-def get_session_store_strategy() -> SessionStore:
-    """Initialize the session store only when the application starts using it.
-
-    Uvicorn's development reloader imports the application in its supervisor
-    process.  Eager initialization used to open and test the remote database in
-    both the supervisor and the actual worker, doubling startup work.
-    """
-    return create_session_store()
-
-
-# ============================================================================
-# Cached factory functions for retrieval components
-# Menghindari overhead TCP+TLS handshake baru di setiap panggilan run_retrieval().
-# Pola ini konsisten dengan @lru_cache yang sudah dipakai di get_llm(),
-# get_intent_classifier(), dan _get_default_llm() di modul lain.
-# ============================================================================
-
-@functools.lru_cache(maxsize=1)
-def _get_hybrid_searcher():
-    """Cached singleton HybridSearcher — reuse koneksi Supabase & OpenAI Embeddings."""
-    from src.retrieval.hybrid_search import HybridSearcher
-    return HybridSearcher()
-
-
-@functools.lru_cache(maxsize=1)
-def _get_parent_child_fetcher():
-    """Cached singleton ParentChildFetcher — reuse koneksi Supabase."""
-    from src.retrieval.parent_child import ParentChildFetcher
-    return ParentChildFetcher()
-
-
-# ============================================================================
-# Session management helpers
-# ============================================================================
-
-def get_or_create_memory(
-    session_id: str,
-    mahasiswa_id: Optional[str] = None,
-) -> ConversationMemory:
-    """Get or create conversation memory for a session."""
-    return get_session_store_strategy().load_memory(
-        session_id,
-        mahasiswa_id=mahasiswa_id,
-    )
-
-
-def _save_memory_if_needed(
-    session_id: str,
-    memory: ConversationMemory,
-    channel: str = "telegram",
-    mahasiswa_id: Optional[str] = None,
-) -> None:
-    """Save memory to persistent storage."""
-    try:
-        get_session_store_strategy().save_memory(
-            session_id,
-            memory,
-            channel=channel,
-            mahasiswa_id=mahasiswa_id,
-        )
-    except SessionAccessError:
-        raise
-    except Exception as exc:
-        logger.error("Failed to save session {} ({})", session_id, type(exc).__name__)
-        raise SupabaseServiceError("Penyimpanan sesi tidak tersedia") from exc
-
-
-def clear_session(session_id: str) -> bool:
-    """Clear conversation memory for a session."""
-    return get_session_store_strategy().delete_session(session_id)
-
-
-def get_session_stats() -> Dict[str, Any]:
-    """Get statistics about active sessions."""
-    return get_session_store_strategy().get_session_stats()
-
-
-# ============================================================================
-# Orchestration step helpers
-# ============================================================================
-
-def _prepare_query_plan_and_memory(
-    question: str,
-    session_id: str,
-    mahasiswa_id: Optional[str],
-) -> tuple[QueryPlan, ConversationMemory]:
-    """
-    Buat query plan memakai memory lama, lalu catat pertanyaan terbaru.
-    """
-    start_stage("session_load")
-    memory = get_or_create_memory(session_id, mahasiswa_id=mahasiswa_id)
-    end_stage()
-    # Work on a detached state. Retrieval/generation errors must not leave a
-    # pending question in the live cache or alter the next turn's context.
-    memory = ConversationMemory.from_dict(
-        memory.to_dict(),
-        max_history_tokens=memory.max_history_tokens,
-        min_recent_turns=memory.min_recent_turns,
-        summary_max_tokens=memory.summary_max_tokens,
-    )
-
-    start_stage("reformulation")
-    try:
-        plan = build_query_plan(question, memory)
-    finally:
-        end_stage()
-    set_field(rewrite_method=plan.rewrite_method.value)
-    settings = get_settings()
-    set_field(
-        query_plan={
-            "original_query": plan.original_query,
-            "normalized_query": plan.normalized_query,
-            "resolved_query": plan.resolved_query,
-            "search_queries": list(plan.search_queries),
-            "rerank_query": plan.rerank_query,
-            "rewrite_method": plan.rewrite_method.value,
-            "complexity": plan.complexity.value,
-            "is_decomposed": plan.is_decomposed,
-            "ta_guide_unselected": plan.ta_guide_unselected,
-        },
-        pipeline_snapshot=capture_pipeline_snapshot(settings),
-    )
-
-    if plan.rewrite_method.value != "None":
-        logger.info(
-            "[session={}] [Rewrite:{}] '{}' → '{}'",
-            session_id,
-            plan.rewrite_method.value,
-            plan.normalized_query,
-            text_for_log(plan.resolved_query),
-        )
-
-    if plan.is_decomposed:
-        logger.info(
-            "[session={}] Query decomposed into {} searches: {}",
-            session_id,
-            len(plan.search_queries),
-            list(plan.search_queries),
-        )
-
-    memory.add_user_turn(plan.normalized_query)
-
-    return plan, memory
-
-
-def _get_retrieval_documents(
-    plan: QueryPlan,
-    collector: Any,
-) -> list[dict]:
-    """
-    Fetch relevant documents with thread-safe caching and monitoring restoration.
-    """
-    revision, cached_entry = retrieval_cache.lookup(plan.cache_key, plan.rerank_query)
-
-    if cached_entry is not None:
-        logger.info("⚡ [Cache Hit] Retrieval skipped for: '{}'", text_for_log(plan.resolved_query))
-        # Restore monitoring fields so admin dashboard has complete metrics
-        set_field(**cached_entry.metrics)
-        set_field(cache_hit=True)
-        return cached_entry.documents
-
-    logger.info("🔍 [Cache Miss] Running retrieval for: '{}'", text_for_log(plan.resolved_query))
-    from src.retrieval.pipeline import run_retrieval
-
-    with trace_span(
-        "rag.retrieval",
-        query_count=len(plan.search_queries),
-        rewrite_method=plan.rewrite_method.value,
-    ):
-        retrieval = run_retrieval(
-            query=plan.resolved_query,
-            rerank_query=plan.rerank_query,
-            search_queries=plan.search_queries,
-        )
-    retrieval_docs = (
-        retrieval.parent_documents if not retrieval.is_empty else []
-    )
-
-    retrieval_cache.store_if_current(
-        revision,
-        plan.cache_key,
-        plan.rerank_query,
-        retrieval_docs,
-        _snapshot_retrieval_metrics(collector, len(retrieval_docs)),
-    )
-    set_field(cache_hit=False)
-
-    return retrieval_docs
-
-
-def _snapshot_retrieval_metrics(
-    collector: Any,
-    document_count: int,
-) -> dict[str, Any]:
-    """Copy retrieval monitoring data needed to restore a cache hit."""
-    defaults = {
-        "domain_detected": "UNKNOWN",
-        "is_no_relevant_doc": False,
-        "num_docs_after_rerank": document_count,
-        "top_cross_encoder_score": None,
-        "avg_cross_encoder_score": None,
-        "retrieved_parent_ids": [],
-        "retrieval_detail": [],
-        "self_query_results": [],
-        "search_candidates": [],
-        "parent_candidates": [],
-        "reranked_candidates": [],
-    }
-    return {
-        field: getattr(collector, field, defaults[field])
-        for field in _RETRIEVAL_METRIC_FIELDS
-    }
-
-
-def _generate_answer(
-    question: str,
-    resolved_question: str,
-    retrieval_docs: list[dict],
-    memory: ConversationMemory,
-    session_id: str,
-    ta_guide_unselected: bool = False,
-) -> dict[str, Any]:
-    """Generate answer from LLM with retrieved context and conversation history."""
-    start_stage("generation")
-    started_at = time.perf_counter()
-    try:
-        with trace_span("rag.generation", document_count=len(retrieval_docs)):
-            result = get_rag_generator().generate(
-                question=question,
-                resolved_question=resolved_question,
-                context_documents=retrieval_docs,
-                conversation_history=memory.get_history_for_llm(),
-                conversation_summary=memory.summary,
-                ta_guide_unselected=ta_guide_unselected,
-            )
-    except Exception as exc:
-        raise OpenAIServiceError("Layanan pembuat jawaban tidak tersedia") from exc
-    finally:
-        end_stage()
-
-    elapsed = time.perf_counter() - started_at
-    logger.info("[session={}] Generation time [⏱️ {:.2f}s]", session_id, elapsed)
-    return {
-        "answer": result.get("answer", ""),
-        "sources": _build_sources(result.get("sources", retrieval_docs)),
-    }
-
-
-def _compact_memory_if_needed(memory: ConversationMemory) -> None:
-    """Pindahkan complete exchanges lama ke summary secara fail-safe."""
-    if not memory.needs_compaction:
-        return
-
-    turns_to_summarize = memory.get_turns_to_summarize()
-    try:
-        summary = get_conversation_summarizer().summarize(
-            existing_summary=memory.summary,
-            turns=turns_to_summarize,
-        )
-        if not summary:
-            logger.warning("Memory summarization menghasilkan teks kosong")
-            return
-
-        memory.apply_summary(summary, turns_to_summarize)
-        logger.info(
-            "Compacted {} old message(s); {} recent turn(s) retained",
-            len(turns_to_summarize),
-            memory.turn_count,
-        )
-    except Exception as exc:
-        # Jangan membuang turn lama ketika layanan summarization gagal.
-        logger.warning("Memory summarization gagal; recent turns dipertahankan: {}", exc)
-
-
-def _persist_conversation(
-    session_id: str,
-    memory: ConversationMemory,
-    answer: str,
-    retrieval_docs: list[dict],
-    sources_list: list[dict],
-    channel: str,
-    mahasiswa_id: Optional[str],
-    username: str,
-    question: str,
-) -> None:
-    """Save assistant turn to memory and log interaction."""
-    if retrieval_docs:
-        memory.add_assistant_turn(
-            content=answer,
-            retrieved_doc_contents=[
-                p.get("content", "") for p in retrieval_docs
-            ],
-            sources=sources_list,
-        )
-    else:
-        memory.add_assistant_turn(content=answer)
-
-    _compact_memory_if_needed(memory)
-
-    start_stage("db_save")
-    try:
-        _save_memory_if_needed(
-            session_id,
-            memory,
-            channel=channel,
-            mahasiswa_id=mahasiswa_id,
-        )
-        get_session_store_strategy().log_chat_interaction(
-            user_id=str(mahasiswa_id or session_id),
-            username=username,
-            question=question,
-            answer=answer,
-        )
-    finally:
-        end_stage()
-
-
-def _build_sources(documents: list[dict]) -> list[dict[str, Any]]:
-    """Return the compact source metadata exposed by the chat API."""
-    return [
-        {
-            "section": document.get("section", ""),
-            "title": document.get("title", ""),
-            "parent_id": document.get("parent_id", ""),
-            "domain": document.get("domain", ""),
-            "source": document.get("source", ""),
-            "score": document.get(
-                "cross_encoder_score", document.get("relevance_score", document.get("best_child_score", 0.0))
-            ),
-            "score_source": document.get("score_source", "cross_encoder"),
-            "pages": printed_page_labels(document),
-            "pdf_pages": pdf_page_indices(printed_page_labels(document)),
-        }
-        for document in documents[:3]
-    ]
-
-
-def _persist_error_metrics(collector: Any, exc: Exception) -> None:
-    """Classify and persist a failed request consistently."""
-    error_source, error_type = classify_exception(exc)
-    collector.status = "error"
-    collector.error_source = error_source
-    collector.error_type = error_type
-    if collector.channel == "website":
-        if isinstance(exc, RequestDeadlineExceeded):
-            collector.http_status = 504
-        elif isinstance(exc, (RetrievalError, OpenAIServiceError, SupabaseServiceError)):
-            collector.http_status = 503
-    persist_metrics(collector)
-
-
-# ============================================================================
-# Main chat orchestrator
-# ============================================================================
-
-def _prepare_collector(
-    query: str,
-    session_id: str,
-    username: str,
-    channel: str,
-    mahasiswa_id: Optional[str],
-) -> Any:
-    """Ambil buku catatan monitoring request ini, atau buat baru jika belum ada.
-
-    Dari website, collector sudah dibuat di chat_endpoint. Dari Telegram/CLI,
-    collector dibuat di sini.
-    """
-    collector = get_current()
-    if collector is None:
-        return new_collector(
-            session_id=session_id,
-            channel=channel,
-            mahasiswa_id=mahasiswa_id,
-            question=query.strip(),
-            username=username,
-        )
-
-    collector.session_id = session_id
-    collector.mahasiswa_id = mahasiswa_id
-    collector.channel = channel
-    collector.question = collector.question or query.strip()
-    collector.username = username
-    return collector
-
-
-def _answer_from_plan(
-    question: str,
-    query_plan: QueryPlan,
-    memory: ConversationMemory,
-    session_id: str,
-    collector: Any,
-) -> tuple[list[dict], str, list[dict]]:
-    """Hasilkan (dokumen, jawaban, sumber) berdasarkan QueryPlan.
-
-    - Pertanyaan ambigu (plan.clarification terisi): langsung tanya balik,
-      tanpa mencari dokumen.
-    - Tahap TA tanpa jalur (plan.ta_guide_unselected): hanya pakai dokumen
-      panduan Skripsi/Non-Skripsi, lalu tambahkan pertanyaan lanjutan
-      "Skripsi atau Non-Skripsi?" di akhir jawaban.
-    - Selain itu: cari dokumen lalu buat jawaban dengan LLM.
-    """
-    if query_plan.clarification:
-        set_field(num_docs_retrieved=0, num_docs_after_rerank=0)
-        return [], query_plan.clarification, []
-
-    retrieval_docs = _get_retrieval_documents(plan=query_plan, collector=collector)
-
-    if query_plan.ta_guide_unselected:
-        retrieval_docs = [
-            document for document in retrieval_docs
-            if detect_panduan_type(document) in {"SKRIPSI", "NON_SKRIPSI"}
-        ]
-
-    if query_plan.ta_guide_unselected and not retrieval_docs:
-        answer = "Saya belum menemukan informasi tentang hal itu dalam konteks panduan yang tersedia."
-        sources_list: list[dict] = []
-    else:
-        generated = _generate_answer(
-            question=question,
-            resolved_question=query_plan.resolved_query,
-            retrieval_docs=retrieval_docs,
-            memory=memory,
-            session_id=session_id,
-            ta_guide_unselected=query_plan.ta_guide_unselected,
-        )
-        answer = generated["answer"]
-        sources_list = generated["sources"]
-
-    if query_plan.ta_guide_unselected and not answer.rstrip().endswith(TA_GUIDE_FOLLOW_UP):
-        answer = f"{answer.rstrip()}\n\n{TA_GUIDE_FOLLOW_UP}"
-
-    return retrieval_docs, answer, sources_list
-
-
 def chat(
     query: str,
     session_id: str,
@@ -631,9 +196,386 @@ def chat(
         clear_current()
 
 
-# ============================================================================
-# Model preloading
-# ============================================================================
+def _prepare_collector(
+    query: str,
+    session_id: str,
+    username: str,
+    channel: str,
+    mahasiswa_id: Optional[str],
+) -> Any:
+    """Ambil buku catatan monitoring request ini, atau buat baru jika belum ada.
+
+    Dari website, collector sudah dibuat di chat_endpoint. Dari Telegram/CLI,
+    collector dibuat di sini.
+    """
+    collector = get_current()
+    if collector is None:
+        return new_collector(
+            session_id=session_id,
+            channel=channel,
+            mahasiswa_id=mahasiswa_id,
+            question=query.strip(),
+            username=username,
+        )
+
+    collector.session_id = session_id
+    collector.mahasiswa_id = mahasiswa_id
+    collector.channel = channel
+    collector.question = collector.question or query.strip()
+    collector.username = username
+    return collector
+
+
+def _prepare_query_plan_and_memory(
+    question: str,
+    session_id: str,
+    mahasiswa_id: Optional[str],
+) -> tuple[QueryPlan, ConversationMemory]:
+    """
+    Buat query plan memakai memory lama, lalu catat pertanyaan terbaru.
+    """
+    start_stage("session_load")
+    memory = get_or_create_memory(session_id, mahasiswa_id=mahasiswa_id)
+    end_stage()
+    # Work on a detached state. Retrieval/generation errors must not leave a
+    # pending question in the live cache or alter the next turn's context.
+    memory = ConversationMemory.from_dict(
+        memory.to_dict(),
+        max_history_tokens=memory.max_history_tokens,
+        min_recent_turns=memory.min_recent_turns,
+        summary_max_tokens=memory.summary_max_tokens,
+    )
+
+    start_stage("reformulation")
+    try:
+        plan = build_query_plan(question, memory)
+    finally:
+        end_stage()
+    set_field(rewrite_method=plan.rewrite_method.value)
+    settings = get_settings()
+    set_field(
+        query_plan={
+            "original_query": plan.original_query,
+            "normalized_query": plan.normalized_query,
+            "resolved_query": plan.resolved_query,
+            "search_queries": list(plan.search_queries),
+            "rerank_query": plan.rerank_query,
+            "rewrite_method": plan.rewrite_method.value,
+            "complexity": plan.complexity.value,
+            "is_decomposed": plan.is_decomposed,
+            "ta_guide_unselected": plan.ta_guide_unselected,
+        },
+        pipeline_snapshot=capture_pipeline_snapshot(settings),
+    )
+
+    if plan.rewrite_method.value != "None":
+        logger.info(
+            "[session={}] [Rewrite:{}] '{}' → '{}'",
+            session_id,
+            plan.rewrite_method.value,
+            plan.normalized_query,
+            text_for_log(plan.resolved_query),
+        )
+
+    if plan.is_decomposed:
+        logger.info(
+            "[session={}] Query decomposed into {} searches: {}",
+            session_id,
+            len(plan.search_queries),
+            list(plan.search_queries),
+        )
+
+    memory.add_user_turn(plan.normalized_query)
+
+    return plan, memory
+
+
+def get_or_create_memory(
+    session_id: str,
+    mahasiswa_id: Optional[str] = None,
+) -> ConversationMemory:
+    """Get or create conversation memory for a session."""
+    return get_session_store_strategy().load_memory(
+        session_id,
+        mahasiswa_id=mahasiswa_id,
+    )
+
+
+def _answer_from_plan(
+    question: str,
+    query_plan: QueryPlan,
+    memory: ConversationMemory,
+    session_id: str,
+    collector: Any,
+) -> tuple[list[dict], str, list[dict]]:
+    """Hasilkan (dokumen, jawaban, sumber) berdasarkan QueryPlan.
+
+    - Pertanyaan ambigu (plan.clarification terisi): langsung tanya balik,
+      tanpa mencari dokumen.
+    - Tahap TA tanpa jalur (plan.ta_guide_unselected): hanya pakai dokumen
+      panduan Skripsi/Non-Skripsi, lalu tambahkan pertanyaan lanjutan
+      "Skripsi atau Non-Skripsi?" di akhir jawaban.
+    - Selain itu: cari dokumen lalu buat jawaban dengan LLM.
+    """
+    if query_plan.clarification:
+        set_field(num_docs_retrieved=0, num_docs_after_rerank=0)
+        return [], query_plan.clarification, []
+
+    retrieval_docs = _get_retrieval_documents(plan=query_plan, collector=collector)
+
+    if query_plan.ta_guide_unselected:
+        retrieval_docs = [
+            document for document in retrieval_docs
+            if detect_panduan_type(document) in {"SKRIPSI", "NON_SKRIPSI"}
+        ]
+
+    if query_plan.ta_guide_unselected and not retrieval_docs:
+        answer = "Saya belum menemukan informasi tentang hal itu dalam konteks panduan yang tersedia."
+        sources_list: list[dict] = []
+    else:
+        generated = _generate_answer(
+            question=question,
+            resolved_question=query_plan.resolved_query,
+            retrieval_docs=retrieval_docs,
+            memory=memory,
+            session_id=session_id,
+            ta_guide_unselected=query_plan.ta_guide_unselected,
+        )
+        answer = generated["answer"]
+        sources_list = generated["sources"]
+
+    if query_plan.ta_guide_unselected and not answer.rstrip().endswith(TA_GUIDE_FOLLOW_UP):
+        answer = f"{answer.rstrip()}\n\n{TA_GUIDE_FOLLOW_UP}"
+
+    return retrieval_docs, answer, sources_list
+
+
+def _get_retrieval_documents(
+    plan: QueryPlan,
+    collector: Any,
+) -> list[dict]:
+    """
+    Fetch relevant documents with thread-safe caching and monitoring restoration.
+    """
+    revision, cached_entry = retrieval_cache.lookup(plan.cache_key, plan.rerank_query)
+
+    if cached_entry is not None:
+        logger.info("⚡ [Cache Hit] Retrieval skipped for: '{}'", text_for_log(plan.resolved_query))
+        # Restore monitoring fields so admin dashboard has complete metrics
+        set_field(**cached_entry.metrics)
+        set_field(cache_hit=True)
+        return cached_entry.documents
+
+    logger.info("🔍 [Cache Miss] Running retrieval for: '{}'", text_for_log(plan.resolved_query))
+    from src.retrieval.pipeline import run_retrieval
+
+    with trace_span(
+        "rag.retrieval",
+        query_count=len(plan.search_queries),
+        rewrite_method=plan.rewrite_method.value,
+    ):
+        retrieval = run_retrieval(
+            query=plan.resolved_query,
+            rerank_query=plan.rerank_query,
+            search_queries=plan.search_queries,
+        )
+    retrieval_docs = (
+        retrieval.parent_documents if not retrieval.is_empty else []
+    )
+
+    retrieval_cache.store_if_current(
+        revision,
+        plan.cache_key,
+        plan.rerank_query,
+        retrieval_docs,
+        _snapshot_retrieval_metrics(collector, len(retrieval_docs)),
+    )
+    set_field(cache_hit=False)
+
+    return retrieval_docs
+
+
+def _snapshot_retrieval_metrics(
+    collector: Any,
+    document_count: int,
+) -> dict[str, Any]:
+    """Copy retrieval monitoring data needed to restore a cache hit."""
+    defaults = {
+        "domain_detected": "UNKNOWN",
+        "is_no_relevant_doc": False,
+        "num_docs_after_rerank": document_count,
+        "top_cross_encoder_score": None,
+        "avg_cross_encoder_score": None,
+        "retrieved_parent_ids": [],
+        "retrieval_detail": [],
+        "self_query_results": [],
+        "search_candidates": [],
+        "parent_candidates": [],
+        "reranked_candidates": [],
+    }
+    return {
+        field: getattr(collector, field, defaults[field])
+        for field in _RETRIEVAL_METRIC_FIELDS
+    }
+
+
+def _generate_answer(
+    question: str,
+    resolved_question: str,
+    retrieval_docs: list[dict],
+    memory: ConversationMemory,
+    session_id: str,
+    ta_guide_unselected: bool = False,
+) -> dict[str, Any]:
+    """Generate answer from LLM with retrieved context and conversation history."""
+    start_stage("generation")
+    started_at = time.perf_counter()
+    try:
+        with trace_span("rag.generation", document_count=len(retrieval_docs)):
+            result = get_rag_generator().generate(
+                question=question,
+                resolved_question=resolved_question,
+                context_documents=retrieval_docs,
+                conversation_history=memory.get_history_for_llm(),
+                conversation_summary=memory.summary,
+                ta_guide_unselected=ta_guide_unselected,
+            )
+    except Exception as exc:
+        raise OpenAIServiceError("Layanan pembuat jawaban tidak tersedia") from exc
+    finally:
+        end_stage()
+
+    elapsed = time.perf_counter() - started_at
+    logger.info("[session={}] Generation time [⏱️ {:.2f}s]", session_id, elapsed)
+    return {
+        "answer": result.get("answer", ""),
+        "sources": _build_sources(result.get("sources", retrieval_docs)),
+    }
+
+
+def _build_sources(documents: list[dict]) -> list[dict[str, Any]]:
+    """Return the compact source metadata exposed by the chat API."""
+    return [
+        {
+            "section": document.get("section", ""),
+            "title": document.get("title", ""),
+            "parent_id": document.get("parent_id", ""),
+            "domain": document.get("domain", ""),
+            "source": document.get("source", ""),
+            "score": document.get(
+                "cross_encoder_score", document.get("relevance_score", document.get("best_child_score", 0.0))
+            ),
+            "score_source": document.get("score_source", "cross_encoder"),
+            "pages": printed_page_labels(document),
+            "pdf_pages": pdf_page_indices(printed_page_labels(document)),
+        }
+        for document in documents[:3]
+    ]
+
+
+def _persist_conversation(
+    session_id: str,
+    memory: ConversationMemory,
+    answer: str,
+    retrieval_docs: list[dict],
+    sources_list: list[dict],
+    channel: str,
+    mahasiswa_id: Optional[str],
+    username: str,
+    question: str,
+) -> None:
+    """Save assistant turn to memory and log interaction."""
+    if retrieval_docs:
+        memory.add_assistant_turn(
+            content=answer,
+            retrieved_doc_contents=[
+                p.get("content", "") for p in retrieval_docs
+            ],
+            sources=sources_list,
+        )
+    else:
+        memory.add_assistant_turn(content=answer)
+
+    _compact_memory_if_needed(memory)
+
+    start_stage("db_save")
+    try:
+        _save_memory_if_needed(
+            session_id,
+            memory,
+            channel=channel,
+            mahasiswa_id=mahasiswa_id,
+        )
+        get_session_store_strategy().log_chat_interaction(
+            user_id=str(mahasiswa_id or session_id),
+            username=username,
+            question=question,
+            answer=answer,
+        )
+    finally:
+        end_stage()
+
+
+def _compact_memory_if_needed(memory: ConversationMemory) -> None:
+    """Pindahkan complete exchanges lama ke summary secara fail-safe."""
+    if not memory.needs_compaction:
+        return
+
+    turns_to_summarize = memory.get_turns_to_summarize()
+    try:
+        summary = get_conversation_summarizer().summarize(
+            existing_summary=memory.summary,
+            turns=turns_to_summarize,
+        )
+        if not summary:
+            logger.warning("Memory summarization menghasilkan teks kosong")
+            return
+
+        memory.apply_summary(summary, turns_to_summarize)
+        logger.info(
+            "Compacted {} old message(s); {} recent turn(s) retained",
+            len(turns_to_summarize),
+            memory.turn_count,
+        )
+    except Exception as exc:
+        # Jangan membuang turn lama ketika layanan summarization gagal.
+        logger.warning("Memory summarization gagal; recent turns dipertahankan: {}", exc)
+
+
+def _save_memory_if_needed(
+    session_id: str,
+    memory: ConversationMemory,
+    channel: str = "telegram",
+    mahasiswa_id: Optional[str] = None,
+) -> None:
+    """Save memory to persistent storage."""
+    try:
+        get_session_store_strategy().save_memory(
+            session_id,
+            memory,
+            channel=channel,
+            mahasiswa_id=mahasiswa_id,
+        )
+    except SessionAccessError:
+        raise
+    except Exception as exc:
+        logger.error("Failed to save session {} ({})", session_id, type(exc).__name__)
+        raise SupabaseServiceError("Penyimpanan sesi tidak tersedia") from exc
+
+
+def _persist_error_metrics(collector: Any, exc: Exception) -> None:
+    """Classify and persist a failed request consistently."""
+    error_source, error_type = classify_exception(exc)
+    collector.status = "error"
+    collector.error_source = error_source
+    collector.error_type = error_type
+    if collector.channel == "website":
+        if isinstance(exc, RequestDeadlineExceeded):
+            collector.http_status = 504
+        elif isinstance(exc, (RetrievalError, OpenAIServiceError, SupabaseServiceError)):
+            collector.http_status = 503
+    persist_metrics(collector)
+
 
 def preload_models() -> None:
     """
@@ -664,3 +606,43 @@ def preload_models() -> None:
         logger.info("✅ AI models pre-warmed successfully in {:.2f}s", t1 - t0)
     except Exception as exc:
         logger.error("Failed to pre-warm models: {}", exc)
+
+
+# Cached factory functions for retrieval components
+# Menghindari overhead TCP+TLS handshake baru di setiap panggilan run_retrieval().
+# Pola ini konsisten dengan @lru_cache yang sudah dipakai di get_llm(),
+# get_intent_classifier(), dan _get_default_llm() di modul lain.
+
+@functools.lru_cache(maxsize=1)
+def _get_hybrid_searcher():
+    """Cached singleton HybridSearcher — reuse koneksi Supabase & OpenAI Embeddings."""
+    from src.retrieval.hybrid_search import HybridSearcher
+    return HybridSearcher()
+
+
+@functools.lru_cache(maxsize=1)
+def _get_parent_child_fetcher():
+    """Cached singleton ParentChildFetcher — reuse koneksi Supabase."""
+    from src.retrieval.parent_child import ParentChildFetcher
+    return ParentChildFetcher()
+
+
+def clear_session(session_id: str) -> bool:
+    """Clear conversation memory for a session."""
+    return get_session_store_strategy().delete_session(session_id)
+
+
+def get_session_stats() -> Dict[str, Any]:
+    """Get statistics about active sessions."""
+    return get_session_store_strategy().get_session_stats()
+
+
+@functools.lru_cache(maxsize=1)
+def get_session_store_strategy() -> SessionStore:
+    """Initialize the session store only when the application starts using it.
+
+    Uvicorn's development reloader imports the application in its supervisor
+    process.  Eager initialization used to open and test the remote database in
+    both the supervisor and the actual worker, doubling startup work.
+    """
+    return create_session_store()

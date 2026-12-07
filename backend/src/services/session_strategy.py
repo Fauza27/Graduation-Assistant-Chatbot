@@ -83,14 +83,14 @@ class SessionStore(ABC):
         """Ambil statistik session."""
         ...
 
+    def cleanup_idle_sessions(self) -> int:
+        """Alias kompatibilitas; cleanup tidak boleh menghapus session database."""
+        return self.cleanup_cache()
+
     @abstractmethod
     def cleanup_cache(self) -> int:
         """Bersihkan state session yang hanya tersimpan di memory proses."""
         ...
-
-    def cleanup_idle_sessions(self) -> int:
-        """Alias kompatibilitas; cleanup tidak boleh menghapus session database."""
-        return self.cleanup_cache()
 
     def log_chat_interaction(
         self,
@@ -123,30 +123,6 @@ class SessionStore(ABC):
     ) -> dict[str, Any] | None:
         """Get detailed session data for a specific user."""
         ...
-
-
-def verify_session_owner(
-    session_owner_id: Optional[str],
-    requested_owner_id: Optional[str],
-) -> None:
-    """Verifikasi identitas pemohon untuk sesi yang sudah ada.
-
-    Sesi Telegram dan pemanggilan internalnya sama-sama memakai owner None.
-    Sesi web hanya bisa diakses dengan identitas pemiliknya.
-    """
-    if session_owner_id == requested_owner_id:
-        return
-
-    raise SessionAccessError(
-        session_owner_id=session_owner_id,
-        requested_owner_id=requested_owner_id,
-    )
-
-
-def verify_new_session_id(session_id: str, mahasiswa_id: Optional[str]) -> None:
-    """Cadangkan ID pengguna Telegram yang berupa angka untuk kanal Telegram."""
-    if mahasiswa_id is not None and session_id.isdecimal():
-        raise SessionAccessError(session_owner_id=None, requested_owner_id=mahasiswa_id)
 
 
 class DatabaseSessionStrategy(SessionStore):
@@ -330,6 +306,32 @@ class InMemorySessionStrategy(SessionStore):
 
             self._evict_lru_if_needed()
 
+    def _evict_lru_if_needed(self) -> None:
+        """
+        Hapus session paling lama digunakan jika kapasitas penuh.
+
+        Sorting hanya dilakukan ketika jumlah session melewati
+        batas maksimum, bukan pada setiap operasi read.
+        """
+        overflow = len(self._sessions) - self._max_sessions
+
+        if overflow <= 0:
+            return
+
+        oldest_sessions = sorted(
+            self._sessions.items(),
+            key=lambda item: item[1].last_access,
+        )[:overflow]
+
+        for session_id, _ in oldest_sessions:
+            del self._sessions[session_id]
+
+        logger.info(
+            "Evicted {} LRU session(s) due to "
+            "MAX_ACTIVE_SESSIONS cap",
+            overflow,
+        )
+
     def delete_session(
         self,
         session_id: str,
@@ -395,32 +397,6 @@ class InMemorySessionStrategy(SessionStore):
             )
 
         return len(expired_ids)
-
-    def _evict_lru_if_needed(self) -> None:
-        """
-        Hapus session paling lama digunakan jika kapasitas penuh.
-
-        Sorting hanya dilakukan ketika jumlah session melewati
-        batas maksimum, bukan pada setiap operasi read.
-        """
-        overflow = len(self._sessions) - self._max_sessions
-
-        if overflow <= 0:
-            return
-
-        oldest_sessions = sorted(
-            self._sessions.items(),
-            key=lambda item: item[1].last_access,
-        )[:overflow]
-
-        for session_id, _ in oldest_sessions:
-            del self._sessions[session_id]
-
-        logger.info(
-            "Evicted {} LRU session(s) due to "
-            "MAX_ACTIVE_SESSIONS cap",
-            overflow,
-        )
 
     def list_sessions_for_user(
         self,
@@ -498,3 +474,27 @@ def create_session_store() -> SessionStore:
         raise RuntimeError(
             "Database session store initialization failed"
         ) from exc
+
+
+def verify_session_owner(
+    session_owner_id: Optional[str],
+    requested_owner_id: Optional[str],
+) -> None:
+    """Verifikasi identitas pemohon untuk sesi yang sudah ada.
+
+    Sesi Telegram dan pemanggilan internalnya sama-sama memakai owner None.
+    Sesi web hanya bisa diakses dengan identitas pemiliknya.
+    """
+    if session_owner_id == requested_owner_id:
+        return
+
+    raise SessionAccessError(
+        session_owner_id=session_owner_id,
+        requested_owner_id=requested_owner_id,
+    )
+
+
+def verify_new_session_id(session_id: str, mahasiswa_id: Optional[str]) -> None:
+    """Cadangkan ID pengguna Telegram yang berupa angka untuk kanal Telegram."""
+    if mahasiswa_id is not None and session_id.isdecimal():
+        raise SessionAccessError(session_owner_id=None, requested_owner_id=mahasiswa_id)

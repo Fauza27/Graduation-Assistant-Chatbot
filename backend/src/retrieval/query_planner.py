@@ -260,23 +260,6 @@ def decompose_query(query: str) -> tuple[str, ...]:
     return tuple(queries) if len(queries) > 1 else (query,)
 
 
-def _grade_posting_queries(query: str) -> tuple[str, ...]:
-    """Focus retrieval on grade posting for a single guide and question."""
-    if not (
-        _TRANSCRIPT.search(query)
-        and _GRADE_POSTING.search(query)
-        and re.search(r"\bnilai(?:nya)?\b", query, re.IGNORECASE)
-    ):
-        return (query,)
-
-    domains = explicit_domains(query)
-    if len(domains) != 1:
-        return (query,)
-
-    # The full request remains the reranking and generation question.
-    return (f"pencantuman nilai {domains[0]} pada transkrip",)
-
-
 def _shared_comparison_queries(query: str) -> tuple[str, ...]:
     """Search both guides for a shared attribute such as a minimum page count."""
     domains = explicit_domains(query)
@@ -318,6 +301,23 @@ def _strip_trailing_domain(text: str, domain: str) -> str:
         text,
         flags=re.IGNORECASE,
     ).strip()
+
+
+def _grade_posting_queries(query: str) -> tuple[str, ...]:
+    """Focus retrieval on grade posting for a single guide and question."""
+    if not (
+        _TRANSCRIPT.search(query)
+        and _GRADE_POSTING.search(query)
+        and re.search(r"\bnilai(?:nya)?\b", query, re.IGNORECASE)
+    ):
+        return (query,)
+
+    domains = explicit_domains(query)
+    if len(domains) != 1:
+        return (query,)
+
+    # The full request remains the reranking and generation question.
+    return (f"pencantuman nilai {domains[0]} pada transkrip",)
 
 
 def _find_single_domain(query: str) -> str | None:

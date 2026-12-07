@@ -61,37 +61,6 @@ class CrossEncoderReranker:
             hf_token,
         )
 
-    def _get_model(self) -> Any:
-        """
-        Return the shared cross-encoder model.
-
-        Model initialization is lazy and thread-safe.
-        """
-
-        cls = type(self)
-
-        if cls._shared_model is not None and cls._shared_model_name == self.model_name:
-            return cls._shared_model
-
-        with cls._model_lock:
-            if cls._shared_model is None or cls._shared_model_name != self.model_name:
-                from sentence_transformers import (
-                    CrossEncoder,
-                )
-
-                logger.info(
-                    "Loading cross-encoder model: {}",
-                    self.model_name,
-                )
-
-                cls._shared_model = CrossEncoder(self.model_name)
-
-                cls._shared_model_name = self.model_name
-
-                logger.info("Cross-encoder model loaded.")
-
-        return cls._shared_model
-
     def warmup(self) -> None:
         """Pre-warm the model into memory to avoid cold start delays."""
         self._get_model()
@@ -168,6 +137,37 @@ class CrossEncoderReranker:
 
         return reranked
 
+    def _get_model(self) -> Any:
+        """
+        Return the shared cross-encoder model.
+
+        Model initialization is lazy and thread-safe.
+        """
+
+        cls = type(self)
+
+        if cls._shared_model is not None and cls._shared_model_name == self.model_name:
+            return cls._shared_model
+
+        with cls._model_lock:
+            if cls._shared_model is None or cls._shared_model_name != self.model_name:
+                from sentence_transformers import (
+                    CrossEncoder,
+                )
+
+                logger.info(
+                    "Loading cross-encoder model: {}",
+                    self.model_name,
+                )
+
+                cls._shared_model = CrossEncoder(self.model_name)
+
+                cls._shared_model_name = self.model_name
+
+                logger.info("Cross-encoder model loaded.")
+
+        return cls._shared_model
+
     def _build_pairs(
         self,
         query: str,
@@ -209,6 +209,34 @@ class CrossEncoderReranker:
             pairs.append([query, content])
 
         return pairs, truncated_count
+
+    @staticmethod
+    def _document_text(document: dict, content_key: str) -> str:
+        """Build reranker input from the evidence that matched retrieval.
+
+        Hybrid search scores child chunks. Reusing those exact snippets keeps
+        the cross-encoder focused on the evidence that selected the parent,
+        even when the relevant child occurs near the end of a long parent.
+        """
+        headings = list(
+            dict.fromkeys(
+                value
+                for key in ("title", "section")
+                if (value := str(document.get(key) or "").strip())
+            )
+        )
+        matched_children = document.get("matched_child_documents") or []
+        child_evidence = [
+            CrossEncoderReranker._format_child_evidence(child)
+            for child in matched_children
+            if str(child.get("content") or "").strip()
+        ]
+        content = (
+            "\n\n".join(child_evidence)
+            if child_evidence
+            else str(document.get(content_key) or "")
+        )
+        return "\n\n".join([*headings, content]) if headings else content
 
     @staticmethod
     def _select_relevant_window(
@@ -260,47 +288,6 @@ class CrossEncoderReranker:
         return f"{prefix}\n…\n{window}"[:max_chars], best_start
 
     @staticmethod
-    def _document_text(document: dict, content_key: str) -> str:
-        """Build reranker input from the evidence that matched retrieval.
-
-        Hybrid search scores child chunks. Reusing those exact snippets keeps
-        the cross-encoder focused on the evidence that selected the parent,
-        even when the relevant child occurs near the end of a long parent.
-        """
-        headings = list(
-            dict.fromkeys(
-                value
-                for key in ("title", "section")
-                if (value := str(document.get(key) or "").strip())
-            )
-        )
-        matched_children = document.get("matched_child_documents") or []
-        child_evidence = [
-            CrossEncoderReranker._format_child_evidence(child)
-            for child in matched_children
-            if str(child.get("content") or "").strip()
-        ]
-        content = (
-            "\n\n".join(child_evidence)
-            if child_evidence
-            else str(document.get(content_key) or "")
-        )
-        return "\n\n".join([*headings, content]) if headings else content
-
-    @staticmethod
-    def _format_child_evidence(child: dict) -> str:
-        """Add compact provenance without repeating identical headings."""
-        headings = list(
-            dict.fromkeys(
-                value
-                for key in ("title", "section")
-                if (value := str(child.get(key) or "").strip())
-            )
-        )
-        content = str(child.get("content") or "").strip()
-        return "\n".join([*headings, content]) if headings else content
-
-    @staticmethod
     def _attach_scores(
         documents: list[dict],
         scores: Any,
@@ -345,3 +332,16 @@ class CrossEncoderReranker:
             top_score,
             bottom_score,
         )
+
+    @staticmethod
+    def _format_child_evidence(child: dict) -> str:
+        """Add compact provenance without repeating identical headings."""
+        headings = list(
+            dict.fromkeys(
+                value
+                for key in ("title", "section")
+                if (value := str(child.get(key) or "").strip())
+            )
+        )
+        content = str(child.get("content") or "").strip()
+        return "\n".join([*headings, content]) if headings else content

@@ -37,14 +37,6 @@ def get_current_mahasiswa(request: Request) -> TokenPayload:
     return payload
 
 
-def _mahasiswa_id(payload: TokenPayload) -> str:
-    """Extract the authenticated student identifier from a JWT payload."""
-    mahasiswa_id = payload.get("sub")
-    if not mahasiswa_id:
-        raise HTTPException(status_code=400, detail="Invalid token payload")
-    return str(mahasiswa_id)
-
-
 @router.get("/")
 def get_sessions(current_user: TokenPayload = Depends(get_current_mahasiswa)):
     """Get all conversation sessions for the current user."""
@@ -111,3 +103,11 @@ def delete_session(
         )
 
     return {"ok": True, "message": "Session deleted successfully"}
+
+
+def _mahasiswa_id(payload: TokenPayload) -> str:
+    """Extract the authenticated student identifier from a JWT payload."""
+    mahasiswa_id = payload.get("sub")
+    if not mahasiswa_id:
+        raise HTTPException(status_code=400, detail="Invalid token payload")
+    return str(mahasiswa_id)

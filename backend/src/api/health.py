@@ -36,11 +36,6 @@ HealthCheckFn = Callable[[], Awaitable[HealthCheck]]
 _startup_time = time.time()
 
 
-def _is_error_status(check_result: HealthCheck) -> bool:
-    """True jika hasil satu health check berstatus error."""
-    return check_result.get("status") == "error"
-
-
 @router.get("/", response_model=HealthStatus)
 async def basic_health_check(settings: Settings = Depends(get_settings)):
     """Return basic application health information."""
@@ -90,29 +85,33 @@ async def detailed_health_check(request: Request, settings: Settings = Depends(g
     )
 
 
-def _uptime_seconds() -> float:
-    return time.time() - _startup_time
-
-
 def _telegram_health(settings: Settings) -> HealthCheck:
     return {
         "status": "configured" if settings.TELEGRAM_BOT_TOKEN else "not_configured"
     }
 
 
-async def _run_health_check(check_fn: HealthCheckFn) -> HealthCheck:
-    """Run one check and return a stable success or error payload."""
-    try:
-        started_at = time.perf_counter()
-        extra_info = await check_fn()
-        response_time_ms = round((time.perf_counter() - started_at) * 1000, 2)
-        return {"status": "healthy", "response_time_ms": response_time_ms, **extra_info}
-    except Exception as exc:
-        return {
-            "status": "error",
-            "error": str(exc),
-            "error_type": type(exc).__name__,
-        }
+@router.get("/readiness")
+async def readiness_check(settings: Settings = Depends(get_settings)):
+    """Return 503 when a critical dependency is unavailable."""
+
+    openai_status, supabase_status = await asyncio.gather(
+        _check_openai_health(settings),
+        _check_supabase_health(settings),
+    )
+    checks = {"openai": openai_status, "supabase": supabase_status}
+
+    for service_name, status in checks.items():
+        if _is_error_status(status):
+            detail = f"Service {service_name} is not ready"
+            if not settings.is_production():
+                detail += f": {status.get('error', 'Unknown error')}"
+            raise HTTPException(
+                status_code=503,
+                detail=detail,
+            )
+
+    return {"status": "ready", "timestamp": datetime.now(timezone.utc)}
 
 
 async def _check_openai_health(settings: Settings) -> HealthCheck:
@@ -152,27 +151,25 @@ async def _check_supabase_health(settings: Settings) -> HealthCheck:
 
     return await _run_health_check(_ping)
 
-@router.get("/readiness")
-async def readiness_check(settings: Settings = Depends(get_settings)):
-    """Return 503 when a critical dependency is unavailable."""
 
-    openai_status, supabase_status = await asyncio.gather(
-        _check_openai_health(settings),
-        _check_supabase_health(settings),
-    )
-    checks = {"openai": openai_status, "supabase": supabase_status}
+async def _run_health_check(check_fn: HealthCheckFn) -> HealthCheck:
+    """Run one check and return a stable success or error payload."""
+    try:
+        started_at = time.perf_counter()
+        extra_info = await check_fn()
+        response_time_ms = round((time.perf_counter() - started_at) * 1000, 2)
+        return {"status": "healthy", "response_time_ms": response_time_ms, **extra_info}
+    except Exception as exc:
+        return {
+            "status": "error",
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+        }
 
-    for service_name, status in checks.items():
-        if _is_error_status(status):
-            detail = f"Service {service_name} is not ready"
-            if not settings.is_production():
-                detail += f": {status.get('error', 'Unknown error')}"
-            raise HTTPException(
-                status_code=503,
-                detail=detail,
-            )
 
-    return {"status": "ready", "timestamp": datetime.now(timezone.utc)}
+def _is_error_status(check_result: HealthCheck) -> bool:
+    """True jika hasil satu health check berstatus error."""
+    return check_result.get("status") == "error"
 
 
 @router.get("/liveness")
@@ -183,3 +180,7 @@ async def liveness_check():
         "timestamp": datetime.now(timezone.utc),
         "uptime_seconds": _uptime_seconds(),
     }
+
+
+def _uptime_seconds() -> float:
+    return time.time() - _startup_time

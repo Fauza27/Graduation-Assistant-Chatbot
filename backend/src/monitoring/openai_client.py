@@ -32,16 +32,6 @@ _RETRYABLE_STATUS_CODES = frozenset(
 )
 
 
-def _on_response(response: httpx.Response) -> None:
-    """Catat setiap response dengan status retryable."""
-    if response.status_code in _RETRYABLE_STATUS_CODES:
-        add_retry()
-    request_id = response.headers.get("x-request-id")
-    if request_id:
-        set_field(provider_request_id=request_id)
-        add_current_span_attribute("gen_ai.provider.request_id", request_id)
-
-
 def build_instrumented_http_client() -> httpx.Client:
     """
     Buat httpx.Client dengan response event hook.
@@ -57,3 +47,13 @@ def build_instrumented_http_client() -> httpx.Client:
             "response": [_on_response],
         }
     )
+
+
+def _on_response(response: httpx.Response) -> None:
+    """Catat setiap response dengan status retryable."""
+    if response.status_code in _RETRYABLE_STATUS_CODES:
+        add_retry()
+    request_id = response.headers.get("x-request-id")
+    if request_id:
+        set_field(provider_request_id=request_id)
+        add_current_span_attribute("gen_ai.provider.request_id", request_id)

@@ -60,6 +60,7 @@ class ParentChildFetcher:
         self._parent_table = (
             settings.table_parent_chunks
         )
+
     def fetch_parents(
         self,
         search_results: list[HybridSearchResult],
@@ -161,21 +162,6 @@ class ParentChildFetcher:
             )
 
         return matches
-
-    @staticmethod
-    def _matched_child_document(
-        result: HybridSearchResult,
-    ) -> dict:
-        """Keep the exact child evidence returned by hybrid search."""
-        metadata = result.document.metadata or {}
-        return {
-            "id": result.child_id,
-            "title": metadata.get("title", ""),
-            "section": metadata.get("section", ""),
-            "pages": list(metadata.get("pages") or []),
-            "content": result.document.page_content,
-            "hybrid_score": result.hybrid_score,
-        }
 
     def _fetch_parent_rows(
         self,
@@ -321,3 +307,18 @@ class ParentChildFetcher:
                 [],
             ),
         )
+
+    @staticmethod
+    def _matched_child_document(
+        result: HybridSearchResult,
+    ) -> dict:
+        """Keep the exact child evidence returned by hybrid search."""
+        metadata = result.document.metadata or {}
+        return {
+            "id": result.child_id,
+            "title": metadata.get("title", ""),
+            "section": metadata.get("section", ""),
+            "pages": list(metadata.get("pages") or []),
+            "content": result.document.page_content,
+            "hybrid_score": result.hybrid_score,
+        }

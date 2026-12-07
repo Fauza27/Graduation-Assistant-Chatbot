@@ -38,74 +38,139 @@ Jangan menjawab pertanyaan atau menambahkan fakta akademik.
 Kembalikan HANYA satu pertanyaan pencarian, tanpa penjelasan atau jawaban.
 """.strip()
 
+
 class RewriteMethod(str, Enum):
     NONE = "None"
     RULE = "Rule"
     LLM = "LLM"
 
 
-def normalize_query(query: str) -> str:
-    """
-    Normalize common academic terminology.
+class QueryReformulator:
+    """Resolve domain AND information need in one bounded model call.
 
-    Examples:
-        "apa syarat magang?" → "apa syarat KKP?"
-        "apa itu kp"          → "Apa yang dimaksud dengan KKP"
+    Replacing '-nya' with a domain loses its referent (exam stage, certificate,
+    publication, etc.). Let the rewriter read the actual conversation instead.
     """
 
-    for abbreviation, full_form in (
-        ("sempro", "seminar proposal"),
-        ("semhas", "seminar hasil"),
-        ("pdd", "pendadaran"),
-    ):
-        query = re.sub(rf"\b{abbreviation}(?:-?nya)?\b", full_form, query, flags=re.IGNORECASE)
-    query = re.sub(r"\bnonton\b", "menghadiri", query, flags=re.IGNORECASE)
+    def __init__(self, llm: Optional[ChatOpenAI] = None) -> None:
+        self._llm = llm if llm is not None else _get_default_llm()
 
-    # Bare "praktik" is intentionally not treated as KKP. It also appears in
-    # unrelated phrases such as "praktik plagiarisme" and "praktik bisnis".
-    query = re.sub(
-        r"(?i)(?<!\w)(?:kp|k\.?\s*p\.?|magang|internship|pkl|"
-        r"praktik\s+kerja\s+lapangan|praktek\s+kerja\s+lapangan|"
-        r"kerja\s+praktik|kerja\s+praktek)(?!\w)",
-        "KKP",
-        query,
-    )
+    def reformulate(
+        self, message: str, memory: ConversationMemory,
+    ) -> tuple[str, RewriteMethod]:
+        message = normalize_query(message)
+        if not memory.has_prior_context or not needs_rewrite(message):
+            return message, RewriteMethod.NONE
 
-    query = re.sub(
-        r"(?i)(?<!\w)(?:pi|p\.?\s*i\.?)(?!\w)",
-        "Penulisan Ilmiah",
-        query,
-    )
-    query = re.sub(
-        r"(?i)Penulisan Ilmiah\s*\(Penulisan Ilmiah\)",
-        "Penulisan Ilmiah",
-        query,
-    )
+        rewritten = self._rewrite_with_llm(message, memory)
+        if rewritten and rewritten != message:
+            logger.info("[Rewrite:LLM] '{}' → '{}'", message, rewritten)
+            return rewritten, RewriteMethod.LLM
+        fallback = self._preserve_user_scope(message, message, memory)
+        if fallback != message:
+            return fallback, RewriteMethod.RULE
+        return message, RewriteMethod.NONE
 
-    query = re.sub(
-        r"(?i)\b(?:(?:tugas\s+akhir|ta)\s+)?non[\s-]*skripsi\b",
-        "Tugas Akhir Non Skripsi",
-        query,
-    )
+    def _rewrite_with_llm(
+        self, message: str, memory: ConversationMemory,
+    ) -> Optional[str]:
+        history = memory.get_conversation_summary(
+            max_content_length=1200, exclude_current_user_turn=False,
+        )
+        user_topic = _extract_last_topic(memory)
+        track = _extract_last_track(memory)
+        try:
+            response = self._llm.invoke([
+                SystemMessage(content=REFORMULATION_PROMPT),
+                HumanMessage(content=(
+                    f"Domain terakhir yang disebut pengguna (bukan batas perbandingan): "
+                    f"{user_topic or 'Belum jelas; periksa pesan pengguna dan ringkasan'}\n\n"
+                    f"Jalur terakhir yang disebut pengguna (bukan fakta kelayakan): "
+                    f"{track or 'Belum disebut'}\n\n"
+                    f"RIWAYAT (DATA):\n{history}\n\nPERTANYAAN TERBARU (DATA):\n{message}"
+                )),
+            ])
+            rewritten = response.content.strip().strip('"“”')
+            if not rewritten or len(rewritten) > 1200:
+                return None
+            if not rewritten.endswith("?") or re.search(r"[.!?]\s+\S", rewritten[:-1]):
+                logger.warning("Discarding response that is not a single search question")
+                return None
+            rewritten = normalize_query(rewritten)
+            current_domains = set(explicit_domains(message))
+            rewritten_domains = set(explicit_domains(rewritten))
+            if not current_domains.issubset(rewritten_domains):
+                logger.warning("Discarding rewrite that removed an explicit domain")
+                return None
+            # Detect answer-like numerical additions without a list of campus facts.
+            user_text = " ".join([
+                message, *(turn.content for turn in memory.turns if turn.role == "user"),
+            ])
+            if set(re.findall(r"\d+(?:[.,]\d+)*", rewritten)) - set(
+                re.findall(r"\d+(?:[.,]\d+)*", user_text)
+            ):
+                logger.warning("Discarding rewrite that introduced unsupported numbers")
+                return None
+            known_domains = set(_recent_user_domains(memory)) | current_domains
+            if not known_domains and memory.summary:
+                known_domains = set(explicit_domains(memory.summary))
+            if not rewritten_domains.issubset(known_domains):
+                logger.warning("Discarding rewrite that invented a conversation domain")
+                return None
+            return self._preserve_user_scope(rewritten, message, memory)
+        except Exception as exc:
+            logger.warning("LLM query reformulation failed: {}", exc)
+            return None
 
-    query = re.sub(
-        r"(?i)\bpenulisan\s+imliah\b",
-        "Penulisan Ilmiah",
-        query,
-    )
+    @staticmethod
+    def _preserve_user_scope(
+        rewritten: str, message: str, memory: ConversationMemory,
+    ) -> str:
+        """Carry user-named scope only; never inject a guide clause or answer."""
+        if explicit_domains(message):
+            return rewritten
+        comparison = bool(re.search(
+            r"\b(?:yang mana|yang bisa|yang wajib|dibanding|antara)\b",
+            message, re.I,
+        ))
+        domains = _recent_user_domains(memory) if comparison else ()
+        if len(domains) > 1:
+            if not set(domains).issubset(explicit_domains(rewritten)):
+                return f"{message.rstrip(' ?.')} di antara {', '.join(domains)}?"
+            return rewritten
 
-    query = re.sub(
-        r"(?i)\bapa\s+itu\s+(.+)",
-        r"Apa yang dimaksud dengan \1",
-        query,
-    )
+        topic = _extract_last_topic(memory)
+        tracks = _recent_user_tracks(memory)
+        stage = _recent_user_stage(memory)
+        additions = []
+        if topic and not explicit_domains(rewritten):
+            additions.append(topic)
+        for track in tracks:
+            if track not in rewritten.lower():
+                additions.append(track)
+        # An explicitly named new stage takes precedence over the old stage.
+        current_stage = any(name in message.lower() for name in (
+            "seminar proposal", "seminar hasil", "pendadaran",
+        ))
+        if stage and not current_stage and stage not in rewritten.lower():
+            additions.append(stage)
+        if additions:
+            return f"{rewritten.rstrip(' ?.')} terkait {', '.join(additions)}?"
+        return rewritten
 
-    return re.sub(
-        r"\s+",
-        " ",
-        query,
-    ).strip()
 
+def reformulate_query(
+    message: str,
+    memory: ConversationMemory,
+    llm: ChatOpenAI | None = None,
+) -> tuple[str, RewriteMethod]:
+    reformulator = _get_default_reformulator() if llm is None else QueryReformulator(llm)
+    return reformulator.reformulate(message, memory)
+
+
+@lru_cache(maxsize=1)
+def _get_default_reformulator() -> QueryReformulator:
+    return QueryReformulator()
 
 
 def needs_rewrite(query: str) -> bool:
@@ -176,6 +241,69 @@ def _recent_user_stage(memory: ConversationMemory) -> str | None:
     return None
 
 
+def normalize_query(query: str) -> str:
+    """
+    Normalize common academic terminology.
+
+    Examples:
+        "apa syarat magang?" → "apa syarat KKP?"
+        "apa itu kp"          → "Apa yang dimaksud dengan KKP"
+    """
+
+    for abbreviation, full_form in (
+        ("sempro", "seminar proposal"),
+        ("semhas", "seminar hasil"),
+        ("pdd", "pendadaran"),
+    ):
+        query = re.sub(rf"\b{abbreviation}(?:-?nya)?\b", full_form, query, flags=re.IGNORECASE)
+    query = re.sub(r"\bnonton\b", "menghadiri", query, flags=re.IGNORECASE)
+
+    # Bare "praktik" is intentionally not treated as KKP. It also appears in
+    # unrelated phrases such as "praktik plagiarisme" and "praktik bisnis".
+    query = re.sub(
+        r"(?i)(?<!\w)(?:kp|k\.?\s*p\.?|magang|internship|pkl|"
+        r"praktik\s+kerja\s+lapangan|praktek\s+kerja\s+lapangan|"
+        r"kerja\s+praktik|kerja\s+praktek)(?!\w)",
+        "KKP",
+        query,
+    )
+
+    query = re.sub(
+        r"(?i)(?<!\w)(?:pi|p\.?\s*i\.?)(?!\w)",
+        "Penulisan Ilmiah",
+        query,
+    )
+    query = re.sub(
+        r"(?i)Penulisan Ilmiah\s*\(Penulisan Ilmiah\)",
+        "Penulisan Ilmiah",
+        query,
+    )
+
+    query = re.sub(
+        r"(?i)\b(?:(?:tugas\s+akhir|ta)\s+)?non[\s-]*skripsi\b",
+        "Tugas Akhir Non Skripsi",
+        query,
+    )
+
+    query = re.sub(
+        r"(?i)\bpenulisan\s+imliah\b",
+        "Penulisan Ilmiah",
+        query,
+    )
+
+    query = re.sub(
+        r"(?i)\bapa\s+itu\s+(.+)",
+        r"Apa yang dimaksud dengan \1",
+        query,
+    )
+
+    return re.sub(
+        r"\s+",
+        " ",
+        query,
+    ).strip()
+
+
 def _recent_user_domains(memory: ConversationMemory) -> tuple[str, ...]:
     """Collect recently named domains for follow-up comparison questions."""
     domains = []
@@ -195,131 +323,3 @@ def _get_default_llm() -> ChatOpenAI:
         settings.open_api_key,
         max_tokens=200,
     )
-
-
-class QueryReformulator:
-    """Resolve domain AND information need in one bounded model call.
-
-    Replacing '-nya' with a domain loses its referent (exam stage, certificate,
-    publication, etc.). Let the rewriter read the actual conversation instead.
-    """
-
-    def __init__(self, llm: Optional[ChatOpenAI] = None) -> None:
-        self._llm = llm if llm is not None else _get_default_llm()
-
-    def reformulate(
-        self, message: str, memory: ConversationMemory,
-    ) -> tuple[str, RewriteMethod]:
-        message = normalize_query(message)
-        if not memory.has_prior_context or not needs_rewrite(message):
-            return message, RewriteMethod.NONE
-
-        rewritten = self._rewrite_with_llm(message, memory)
-        if rewritten and rewritten != message:
-            logger.info("[Rewrite:LLM] '{}' → '{}'", message, rewritten)
-            return rewritten, RewriteMethod.LLM
-        fallback = self._preserve_user_scope(message, message, memory)
-        if fallback != message:
-            return fallback, RewriteMethod.RULE
-        return message, RewriteMethod.NONE
-
-    @staticmethod
-    def _preserve_user_scope(
-        rewritten: str, message: str, memory: ConversationMemory,
-    ) -> str:
-        """Carry user-named scope only; never inject a guide clause or answer."""
-        if explicit_domains(message):
-            return rewritten
-        comparison = bool(re.search(
-            r"\b(?:yang mana|yang bisa|yang wajib|dibanding|antara)\b",
-            message, re.I,
-        ))
-        domains = _recent_user_domains(memory) if comparison else ()
-        if len(domains) > 1:
-            if not set(domains).issubset(explicit_domains(rewritten)):
-                return f"{message.rstrip(' ?.')} di antara {', '.join(domains)}?"
-            return rewritten
-
-        topic = _extract_last_topic(memory)
-        tracks = _recent_user_tracks(memory)
-        stage = _recent_user_stage(memory)
-        additions = []
-        if topic and not explicit_domains(rewritten):
-            additions.append(topic)
-        for track in tracks:
-            if track not in rewritten.lower():
-                additions.append(track)
-        # An explicitly named new stage takes precedence over the old stage.
-        current_stage = any(name in message.lower() for name in (
-            "seminar proposal", "seminar hasil", "pendadaran",
-        ))
-        if stage and not current_stage and stage not in rewritten.lower():
-            additions.append(stage)
-        if additions:
-            return f"{rewritten.rstrip(' ?.')} terkait {', '.join(additions)}?"
-        return rewritten
-
-    def _rewrite_with_llm(
-        self, message: str, memory: ConversationMemory,
-    ) -> Optional[str]:
-        history = memory.get_conversation_summary(
-            max_content_length=1200, exclude_current_user_turn=False,
-        )
-        user_topic = _extract_last_topic(memory)
-        track = _extract_last_track(memory)
-        try:
-            response = self._llm.invoke([
-                SystemMessage(content=REFORMULATION_PROMPT),
-                HumanMessage(content=(
-                    f"Domain terakhir yang disebut pengguna (bukan batas perbandingan): "
-                    f"{user_topic or 'Belum jelas; periksa pesan pengguna dan ringkasan'}\n\n"
-                    f"Jalur terakhir yang disebut pengguna (bukan fakta kelayakan): "
-                    f"{track or 'Belum disebut'}\n\n"
-                    f"RIWAYAT (DATA):\n{history}\n\nPERTANYAAN TERBARU (DATA):\n{message}"
-                )),
-            ])
-            rewritten = response.content.strip().strip('"“”')
-            if not rewritten or len(rewritten) > 1200:
-                return None
-            if not rewritten.endswith("?") or re.search(r"[.!?]\s+\S", rewritten[:-1]):
-                logger.warning("Discarding response that is not a single search question")
-                return None
-            rewritten = normalize_query(rewritten)
-            current_domains = set(explicit_domains(message))
-            rewritten_domains = set(explicit_domains(rewritten))
-            if not current_domains.issubset(rewritten_domains):
-                logger.warning("Discarding rewrite that removed an explicit domain")
-                return None
-            # Detect answer-like numerical additions without a list of campus facts.
-            user_text = " ".join([
-                message, *(turn.content for turn in memory.turns if turn.role == "user"),
-            ])
-            if set(re.findall(r"\d+(?:[.,]\d+)*", rewritten)) - set(
-                re.findall(r"\d+(?:[.,]\d+)*", user_text)
-            ):
-                logger.warning("Discarding rewrite that introduced unsupported numbers")
-                return None
-            known_domains = set(_recent_user_domains(memory)) | current_domains
-            if not known_domains and memory.summary:
-                known_domains = set(explicit_domains(memory.summary))
-            if not rewritten_domains.issubset(known_domains):
-                logger.warning("Discarding rewrite that invented a conversation domain")
-                return None
-            return self._preserve_user_scope(rewritten, message, memory)
-        except Exception as exc:
-            logger.warning("LLM query reformulation failed: {}", exc)
-            return None
-
-
-@lru_cache(maxsize=1)
-def _get_default_reformulator() -> QueryReformulator:
-    return QueryReformulator()
-
-
-def reformulate_query(
-    message: str,
-    memory: ConversationMemory,
-    llm: ChatOpenAI | None = None,
-) -> tuple[str, RewriteMethod]:
-    reformulator = _get_default_reformulator() if llm is None else QueryReformulator(llm)
-    return reformulator.reformulate(message, memory)
