@@ -7,18 +7,7 @@ import type {
   ErrorStatsDailyRow,
   ErrorBreakdownDailyRow,
   OpenAIRetryStatsDailyRow,
-  RetrievalQualityDailyRow,
-  TopRetrievedDocumentRow,
-  DomainStatsDailyRow,
-  CostDailyRow,
-  CostPerUserRow,
-  ActiveUsersRow,
-  NewVsReturningDailyRow,
-  TurnsPerSessionDailyRow,
-  FollowupRateDailyRow,
-  AdminActivityDailyRow,
   SystemOverview,
-  SessionStats,
 } from "./monitoringTypes";
 
 interface MetricsEnvelope<T> {
@@ -89,55 +78,6 @@ export const getErrorBreakdown = (days = 7) =>
 
 export const getOpenAIRetryStats = (days = 7) =>
   metricsListFetch<OpenAIRetryStatsDailyRow>(`/openai-retry${qs({ days })}`);
-
-export const getRetrievalQuality = (days = 7) =>
-  metricsListFetch<RetrievalQualityDailyRow>(
-    `/retrieval-quality${qs({ days })}`,
-  );
-
-export const getTopDocuments = (limit = 20) =>
-  metricsListFetch<TopRetrievedDocumentRow>(`/top-documents${qs({ limit })}`);
-
-export const getDomainStats = (days = 7) =>
-  metricsListFetch<DomainStatsDailyRow>(`/domain-stats${qs({ days })}`);
-
-export const getCostStats = (days = 7) =>
-  metricsListFetch<CostDailyRow>(`/cost${qs({ days })}`);
-
-export const getCostPerUser = (limit = 50) =>
-  metricsListFetch<CostPerUserRow>(`/cost/per-user${qs({ limit })}`);
-
-export const getActiveUsers = (
-  granularity: "daily" | "monthly" = "daily",
-  days = 30,
-) =>
-  metricsListFetch<ActiveUsersRow>(
-    `/usage/active-users${qs({ granularity, days })}`,
-  );
-
-export const getNewVsReturning = (days = 7) =>
-  metricsListFetch<NewVsReturningDailyRow>(
-    `/usage/new-vs-returning${qs({ days })}`,
-  );
-
-export const getTurnsPerSession = (days = 7) =>
-  metricsListFetch<TurnsPerSessionDailyRow>(
-    `/usage/turns-per-session${qs({ days })}`,
-  );
-
-export const getFollowupRate = (days = 7) =>
-  metricsListFetch<FollowupRateDailyRow>(`/usage/followup-rate${qs({ days })}`);
-
-export const getAdminActivity = (days = 30) =>
-  metricsListFetch<AdminActivityDailyRow>(`/admin-activity${qs({ days })}`);
-
-// F1: active session count vs MAX_ACTIVE_SESSIONS
-export const getSystemHealth = () =>
-  metricsFetch<{
-    session_stats: SessionStats;
-    max_active_sessions: number;
-    utilization_pct: number | null;
-  }>(`/system`);
 
 // ---- Investigasi / drill-down ----
 export const getQueryLog = (days = 7, limit = 500) =>

@@ -7,7 +7,6 @@ import { useAdminStore } from '@/lib/adminStore';
 import StatGrid from '@/components/admin/StatGrid';
 import KnowledgeTreeColumn from '@/components/admin/KnowledgeTreeColumn';
 import ChildChunkColumn from '@/components/admin/ChildChunkColumn';
-import RelationDiagram from '@/components/admin/RelationDiagram';
 import ChunkDetailPanel from '@/components/admin/ChunkDetailPanel';
 
 export default function AdminDashboardPage() {
@@ -130,8 +129,6 @@ export default function AdminDashboardPage() {
                   onOpenEditor={(id) => router.push(`/admin/dashboard/chunks/${id}`)}
                 />
               </div>
-              
-              <RelationDiagram parent={selectedParent} />
             </div>
           </div>
 

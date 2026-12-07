@@ -27,13 +27,11 @@ export default function AdminLayout({
   const isLoginPage = pathname === '/admin/login';
   const isKnowledgeBaseRoute = pathname === '/admin/dashboard';
   const drawerOpen = isMobileViewport && isMobileOpen;
-  const pageTitle = pathname?.includes('/evaluations')
-    ? 'Evaluasi RAG'
-    : pathname?.includes('/monitoring')
-      ? 'Monitoring'
-      : pathname?.endsWith('/research')
-        ? 'Penelaahan Pertanyaan'
-        : 'Kelola Knowledge Base';
+  const pageTitle = pathname?.includes('/monitoring')
+    ? 'Monitoring'
+    : pathname?.endsWith('/research')
+      ? 'Penelaahan Pertanyaan'
+      : 'Kelola Knowledge Base';
 
   useEffect(() => {
     if (isLoginPage) return;

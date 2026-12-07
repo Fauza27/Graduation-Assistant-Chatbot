@@ -4,9 +4,6 @@ Jalankan perintah dari folder `backend` dengan virtual environment aktif.
 
 | Kebutuhan | Perintah |
 | --- | --- |
-| Mendaftarkan PDF evaluation agent | `python -m scripts.register_evaluation_documents` |
-| Memproses batch dari dashboard | `python -m scripts.run_failure_evaluation --run-id <RUN_ID>` |
-| Menguji ulang pertanyaan setelah perbaikan | `python -m scripts.run_regression_evaluation --run-id <RUN_ID>` |
 | Mengekspor kolom child | `python scripts/database/export_child_documents.py` |
 | Mengekspor kolom parent | `python scripts/database/export_parent_documents.py` |
 | Memeriksa rencana rebuild chunk PI/KKP | `python scripts/database/rebuild_lossless_pi_kkp_chunks.py` |
@@ -32,4 +29,3 @@ Opsi `--apply` membuat ulang 166 embedding melalui OpenAI dan memperbarui Supaba
 jadi jalankan hanya setelah output rencana tanpa opsi tersebut sudah diperiksa.
 
 Detail pipeline: [Panduan program](../docs/PROGRAM_SAAT_INI.md).
-Detail batch: [Evaluation agent](../docs/RAG_EVALUATION_AGENT.md).
