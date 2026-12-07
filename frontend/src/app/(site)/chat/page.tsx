@@ -60,6 +60,10 @@ function CitationCard({
     displayTitle.length > 60
       ? `${displayTitle.substring(0, 60)}...`
       : displayTitle;
+  const printedPages = (srcObj.pages || [])
+    .map(page => String(page).trim().replace('-', '–'))
+    .filter(Boolean);
+  const pageLabel = printedPages.length ? `hlm. ${printedPages.join(', ')}` : '';
 
   return (
     <button
@@ -67,13 +71,18 @@ function CitationCard({
       className="citation-card"
       onClick={() => onClick(source)}
       style={{ textAlign: 'left' }}
-      aria-label={`Buka sumber: ${displayTitle}`}
+      aria-label={`Buka sumber: ${displayTitle}${pageLabel ? `, ${pageLabel}` : ''}`}
     >
       <div className="citation-icon">
         <FileText size={16} />
       </div>
       <div className="citation-text">
         <div className="citation-title">{truncatedTitle}</div>
+        {pageLabel && (
+          <div className="citation-pages" style={{ fontSize: '0.75rem', opacity: 0.75 }}>
+            {pageLabel}
+          </div>
+        )}
       </div>
     </button>
   );

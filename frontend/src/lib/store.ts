@@ -6,7 +6,8 @@ export interface CitationSource {
   section?: string;
   parent_id?: string;
   score?: number;
-  pages?: number[];
+  /** Label halaman tercetak pada buku panduan, misalnya "7" atau "17-19". */
+  pages?: (number | string)[];
   domain?: string;
   source?: string;
   pdf_pages?: number[];
