@@ -73,7 +73,6 @@ def persist_metrics(collector: RequestMetricsCollector) -> None:
         if settings.ENABLE_RESEARCH_REVIEW:
             persist_research_turn(collector, row["total_ms"])
         persist_execution_trace(collector)
-        persist_auto_evaluation_candidate(collector)
 
     except Exception as exc:
         logger.error(
@@ -132,45 +131,6 @@ def persist_execution_trace(collector: RequestMetricsCollector) -> None:
     except Exception as exc:
         logger.error(
             "[metrics] Gagal menyimpan rag_execution_traces "
-            f"request_id={collector.request_id}: {exc}"
-        )
-
-
-def persist_auto_evaluation_candidate(
-    collector: RequestMetricsCollector,
-) -> None:
-    """Collect RAG failures and abstention responses without overriding review."""
-    if not get_settings().EVALUATION_AGENT_ENABLED:
-        return
-
-    from src.evaluation_agent.candidate_rules import detect_auto_candidate
-
-    decision = detect_auto_candidate(collector)
-    if decision is None:
-        return
-
-    try:
-        (
-            _get_supabase_client()
-            .table("evaluation_cases")
-            .upsert(
-                {
-                    "request_id": collector.request_id,
-                    "question": (collector.question or "").strip(),
-                    "actual_answer": collector.answer,
-                    "review_status": "unreviewed",
-                    "queue_reason": decision.reason_code,
-                    "review_notes": decision.explanation,
-                    "created_by": f"system:auto:{decision.reason_code}",
-                },
-                on_conflict="request_id",
-                ignore_duplicates=True,
-            )
-            .execute()
-        )
-    except Exception as exc:
-        logger.error(
-            "[metrics] Gagal menambahkan kandidat evaluasi otomatis "
             f"request_id={collector.request_id}: {exc}"
         )
 

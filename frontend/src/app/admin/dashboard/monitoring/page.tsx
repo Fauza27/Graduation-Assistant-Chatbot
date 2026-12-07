@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import {
-  LayoutDashboard, Gauge, ShieldAlert, Search, Coins, Users, HeartPulse, RefreshCw,
+  LayoutDashboard, Gauge, ShieldAlert, RefreshCw,
 } from 'lucide-react';
 import { useMetric } from '@/lib/useMetric';
 import { getQueryLog } from '@/lib/monitoringApi';
@@ -13,20 +13,12 @@ import QueryDetailModal from '@/components/monitoring/QueryDetailModal';
 import OverviewTab from '@/components/monitoring/tabs/OverviewTab';
 import PerformanceTab from '@/components/monitoring/tabs/PerformanceTab';
 import ReliabilityTab from '@/components/monitoring/tabs/ReliabilityTab';
-import RetrievalTab from '@/components/monitoring/tabs/RetrievalTab';
-import CostTab from '@/components/monitoring/tabs/CostTab';
-import UsageTab from '@/components/monitoring/tabs/UsageTab';
-import HealthTab from '@/components/monitoring/tabs/HealthTab';
 import '../../monitoring.css';
 
 const TABS = [
   { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard, Component: OverviewTab },
   { id: 'performance', label: 'Performa & Latency', icon: Gauge, Component: PerformanceTab },
   { id: 'reliability', label: 'Keandalan & Error', icon: ShieldAlert, Component: ReliabilityTab },
-  { id: 'retrieval', label: 'Retrieval & RAG', icon: Search, Component: RetrievalTab },
-  { id: 'cost', label: 'Biaya & Token', icon: Coins, Component: CostTab },
-  { id: 'usage', label: 'Penggunaan & Bisnis', icon: Users, Component: UsageTab },
-  { id: 'health', label: 'Kesehatan Sistem', icon: HeartPulse, Component: HealthTab },
 ] as const;
 
 export default function MonitoringPage() {
@@ -49,7 +41,7 @@ export default function MonitoringPage() {
       <div className="mon-page-header">
         <div>
           <h1>Monitoring</h1>
-          <p>Performa, keandalan, kualitas retrieval, biaya, penggunaan, dan kesehatan sistem chatbot.</p>
+          <p>Ringkasan, performa, dan keandalan chatbot.</p>
         </div>
         <div className="mon-toolbar">
           <select className="mon-days-select" value={days} onChange={(e) => setDays(Number(e.target.value))}>

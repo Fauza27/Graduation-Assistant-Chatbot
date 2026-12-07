@@ -9,7 +9,7 @@ import {
   FileSearch,
 } from 'lucide-react';
 import { getRequestDetail } from '@/lib/monitoringApi';
-import { EvaluationDialog } from '@/components/evaluation/EvaluationUI';
+import Dialog from './Dialog';
 import type { RequestDetail } from '@/lib/monitoringTypes';
 import { PIPELINE_STAGE_KEYS, STAGE_LABELS } from '@/lib/monitoringTypes';
 import {
@@ -71,7 +71,7 @@ export default function QueryDetailModal({
   const dstatus = data ? deriveDisplayStatus(data) : null;
 
   return (
-    <EvaluationDialog title="Detail request" onClose={onClose} wide>
+    <Dialog title="Detail request" onClose={onClose} wide>
       <p className="atable-mono">{requestId}</p>
       <div className="modal-body-scroll">
         {loading && <div className="modal-loading">Memuat detail…</div>}
@@ -251,6 +251,6 @@ export default function QueryDetailModal({
           </>
         )}
       </div>
-    </EvaluationDialog>
+    </Dialog>
   );
 }
