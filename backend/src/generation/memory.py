@@ -193,12 +193,6 @@ class ConversationMemory:
             turns = turns[:-1]
         return [turn.to_lc_message() for turn in turns]
 
-    def get_last_retrieved_docs(self) -> list[str]:
-        for turn in reversed(self._turns):
-            if turn.role == "assistant" and turn.retrieved_doc_contents:
-                return list(turn.retrieved_doc_contents)
-        return []
-
     def get_last_question(self) -> str | None:
         return next(
             (turn.content for turn in reversed(self._turns) if turn.role == "user"),
@@ -214,14 +208,6 @@ class ConversationMemory:
     def get_previous_question(self) -> str | None:
         questions = [turn.content for turn in self._turns if turn.role == "user"]
         return questions[-2] if len(questions) >= 2 else None
-
-    @property
-    def last_user_question(self) -> str | None:
-        return self.get_last_question()
-
-    @property
-    def previous_user_question(self) -> str | None:
-        return self.get_previous_question()
 
     def get_conversation_summary(
         self,

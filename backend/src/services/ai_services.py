@@ -143,11 +143,6 @@ def get_session_stats() -> Dict[str, Any]:
     return get_session_store_strategy().get_session_stats()
 
 
-def cleanup_sessions() -> int:
-    """Bersihkan cache session tanpa menghapus data session persisten."""
-    return get_session_store_strategy().cleanup_cache()
-
-
 # ============================================================================
 # Orchestration step helpers
 # ============================================================================

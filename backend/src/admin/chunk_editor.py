@@ -84,23 +84,6 @@ def format_pages_for_frontend(pages: Any) -> str:
     return str(pages)
 
 
-def parse_pages_from_frontend(pages_string: str) -> list[str]:
-    """
-    Convert user input pages string to database array.
-    
-    Examples:
-        "1, 2, 3" -> ["1", "2", "3"]
-        "12-13" -> ["12-13"]
-        "" -> []
-    """
-    if not pages_string or not pages_string.strip():
-        return []
-    
-    # Split by comma and clean whitespace
-    pages = [page.strip() for page in pages_string.split(",")]
-    return [page for page in pages if page]  # Remove empty strings
-
-
 def calculate_last_updated_time(
     parents_data: list[dict[str, Any]],
     children_data: list[dict[str, Any]],

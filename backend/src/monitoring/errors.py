@@ -49,22 +49,10 @@ class RetrievalError(ChatError):
     error_source = "retrieval"
 
 
-class ServiceBusyError(ChatError):
-    """Request ditolak karena seluruh worker AI sedang digunakan."""
-
-    error_source = "capacity"
-
-
 class RequestDeadlineExceeded(ChatError, TimeoutError):
     """Batas waktu keseluruhan request telah terlampaui."""
 
     error_source = "timeout"
-
-
-class RateLimitServiceError(ChatError):
-    """Request ditolak karena rate/quota limit."""
-
-    error_source = "rate_limit"
 
 
 class SessionAccessError(ChatError):
@@ -89,12 +77,6 @@ class SessionAccessError(ChatError):
             f"IDOR attempt: requested_owner={requested_owner_id} "
             f"tried to access session owned by={session_owner_id}"
         )
-
-
-class ChannelRestrictionError(ChatError):
-    """Error ketika request masuk dari channel yang tidak diizinkan atau dibatasi."""
-
-    error_source = "channel_restriction"
 
 
 class AuthenticationError(ChatError):

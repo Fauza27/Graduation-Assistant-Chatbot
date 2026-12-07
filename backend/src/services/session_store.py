@@ -73,19 +73,6 @@ class SessionCache:
 
             return session.memory
 
-    def peek_owner(self, session_id: str) -> Optional[str]:
-        """
-        Ambil owner_id dari cache tanpa verifikasi dan tanpa mengubah LRU order.
-
-        Digunakan oleh _get_existing_owner sebagai fast-path sebelum
-        melakukan query database.
-        """
-        with self._lock:
-            session = self._items.get(session_id)
-            if session is None:
-                return None
-            return session.owner_id
-
     def peek_entry(self, session_id: str) -> Optional[CachedSession]:
         """
         Ambil CachedSession dari cache tanpa verifikasi dan tanpa mengubah LRU order.
