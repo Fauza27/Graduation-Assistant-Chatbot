@@ -22,27 +22,9 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 supabase: Client = create_client(settings.supabase_url, settings.supabase_service_key)
 
 
-def validate_user_role(payload: dict, required_role: str) -> None:
-    """
-    Validate that the JWT payload contains the required role.
-    
-    Args:
-        payload: JWT payload from verify_access_token
-        required_role: Required role (e.g., "mahasiswa", "admin")
-        
-    Raises:
-        HTTPException: If role is missing or incorrect
-    """
-    actual_role = payload.get("role")
-    if actual_role != required_role:
-        raise HTTPException(
-            status_code=403,
-            detail=f"Forbidden: {required_role} role required, got {actual_role}"
-        )
-
-
 class GoogleAuthRequest(BaseModel):
     id_token: str
+
 
 @router.post("/google/verify")
 async def verify_google_auth(request: GoogleAuthRequest, response: Response):
@@ -127,6 +109,7 @@ async def verify_google_auth(request: GoogleAuthRequest, response: Response):
             detail="Internal server error during authentication",
         )
 
+
 @router.get("/me")
 async def get_current_user(request: Request):
     """
@@ -170,6 +153,26 @@ async def get_current_user(request: Request):
             "email": payload.get("email"),
             "role": payload.get("role")
         }
+
+
+def validate_user_role(payload: dict, required_role: str) -> None:
+    """
+    Validate that the JWT payload contains the required role.
+    
+    Args:
+        payload: JWT payload from verify_access_token
+        required_role: Required role (e.g., "mahasiswa", "admin")
+        
+    Raises:
+        HTTPException: If role is missing or incorrect
+    """
+    actual_role = payload.get("role")
+    if actual_role != required_role:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Forbidden: {required_role} role required, got {actual_role}"
+        )
+
 
 @router.post("/refresh")
 async def refresh_access_token(request: Request, response: Response):

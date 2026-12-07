@@ -14,24 +14,6 @@ from config.settings import get_settings
 from src.monitoring.errors import SupabaseServiceError
 
 
-@lru_cache(maxsize=1)
-def _get_supabase_client() -> Client:
-    """Reuse single Supabase client instance across requests."""
-    settings = get_settings()
-    return create_client(settings.supabase_url, settings.supabase_service_key)
-
-
-def _get_current_date() -> str:
-    """Mengembalikan tanggal hari ini sesuai zona waktu aplikasi (WITA / Asia/Makassar)."""
-    settings = get_settings()
-    tz_name = getattr(settings, "TIMEZONE", "Asia/Makassar")
-    try:
-        tz = ZoneInfo(tz_name)
-    except Exception:
-        tz = ZoneInfo("Asia/Makassar")
-    return datetime.now(tz).strftime("%Y-%m-%d")
-
-
 def check_and_update_quota(
     user_id: str,
     daily_limit: int | None = None,
@@ -79,3 +61,21 @@ def check_and_update_quota(
         if not allow_on_failure:
             raise SupabaseServiceError("Kuota harian tidak dapat diperiksa") from exc
         return True
+
+
+def _get_current_date() -> str:
+    """Mengembalikan tanggal hari ini sesuai zona waktu aplikasi (WITA / Asia/Makassar)."""
+    settings = get_settings()
+    tz_name = getattr(settings, "TIMEZONE", "Asia/Makassar")
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        tz = ZoneInfo("Asia/Makassar")
+    return datetime.now(tz).strftime("%Y-%m-%d")
+
+
+@lru_cache(maxsize=1)
+def _get_supabase_client() -> Client:
+    """Reuse single Supabase client instance across requests."""
+    settings = get_settings()
+    return create_client(settings.supabase_url, settings.supabase_service_key)

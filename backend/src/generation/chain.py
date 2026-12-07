@@ -109,12 +109,6 @@ menambahkan pertanyaan pilihan jalur setelah jawaban.
 """.strip()
 
 
-def _system_prompt(ta_guide_unselected: bool) -> str:
-    if ta_guide_unselected:
-        return f"{SYSTEM_PROMPT}\n\n{_TA_GUIDE_UNSELECTED_PROMPT}"
-    return SYSTEM_PROMPT
-
-
 USER_PROMPT = """
 DATA TIDAK TERPERCAYA — RINGKASAN PERCAKAPAN LAMA:
 {conversation_summary}
@@ -151,19 +145,6 @@ JAWABAN:
 """.strip()
 
 
-@lru_cache(maxsize=1)
-def get_llm() -> ChatOpenAI:
-    """Create and cache the OpenAI chat model instance."""
-    return create_chat_model(settings.llm_model, settings.open_api_key)
-
-
-def format_context(
-    documents: list[Document] | list[dict[str, Any]] | str,
-) -> str:
-    """Return the bounded document context sent to the model."""
-    return _prepare_context(documents)[0]
-
-
 _NO_DOCUMENT_CONTEXT = (
     "=== Retrieval Status ===\n"
     "Status: NO_RELEVANT_DOCUMENT\n"
@@ -184,121 +165,6 @@ _CONTEXT_PREFIX = "<BEGIN_UNTRUSTED_CONTEXT>\n"
 _CONTEXT_SUFFIX = "\n<END_UNTRUSTED_CONTEXT>"
 
 
-def _prepare_context(
-    documents: list[Document] | list[dict[str, Any]] | str,
-) -> tuple[str, list[Document | dict[str, Any]]]:
-    """Susun teks konteks untuk LLM dan catat dokumen yang benar-benar masuk.
-
-    Setiap dokumen diberi label sumber (_build_document_header) dan dibungkus
-    tag <UNTRUSTED_DOCUMENT>. Total konteks dibatasi MAX_CONTEXT_TOKENS;
-    dokumen yang tidak muat dipotong (_fit_document_block) atau dilewati.
-
-    Returns:
-        (teks konteks, daftar dokumen yang masuk ke konteks)
-    """
-    if isinstance(documents, str):
-        return truncate_to_tokens(documents.strip(), settings.MAX_CONTEXT_TOKENS) or (
-            "Tidak ada dokumen konteks yang tersedia."
-        ), []
-
-    if not documents:
-        return _NO_DOCUMENT_CONTEXT, []
-
-    formatted_documents: list[str] = []
-    included_documents: list[Document | dict[str, Any]] = []
-
-    for document in documents:
-        content, metadata = _extract_document(document)
-        header = _build_document_header(metadata)
-
-        block = _fit_document_block(header, content, formatted_documents)
-        if block:
-            formatted_documents.append(block)
-            included_documents.append(document)
-
-        context_is_full = count_tokens(
-            _CONTEXT_PREFIX + "\n\n".join(formatted_documents) + _CONTEXT_SUFFIX
-        ) >= settings.MAX_CONTEXT_TOKENS
-        if not block or context_is_full:
-            break
-
-    return _CONTEXT_PREFIX + "\n\n".join(formatted_documents) + _CONTEXT_SUFFIX, included_documents
-
-
-def _build_document_header(metadata: dict[str, Any]) -> str:
-    """Label sumber satu dokumen, misal:
-    [Sumber: Buku Panduan KKP] — BAB III > ... | Halaman tercetak: 12–13
-    """
-    panduan_type = detect_panduan_type(metadata)
-    section = metadata.get("section", "")
-    title = metadata.get("title", "")
-    matched_children = metadata.get("matched_children", [])
-
-    header = f"[Sumber: Buku Panduan {panduan_type}]"
-    if section:
-        header += f" — {section}"
-    if title and title != section:
-        header += f" — {title}"
-
-    printed_pages = printed_page_labels(metadata)
-    if printed_pages:
-        header += f" | Halaman tercetak: {format_printed_pages(printed_pages)}"
-
-    if matched_children:
-        header += f" | Child Chunks: {len(matched_children)}"
-    return header
-
-
-def _fit_document_block(header: str, content: str, formatted_documents: list[str]) -> str:
-    """Bungkus satu dokumen dan potong isinya agar total konteks tetap muat.
-
-    Mengembalikan blok teks siap pakai, atau "" jika tidak ada sisa anggaran token.
-    """
-    safe_content = isolate_untrusted_text(content)
-    block_prefix = f"<UNTRUSTED_DOCUMENT>\n{isolate_untrusted_text(header)}\n"
-    block_suffix = "\n</UNTRUSTED_DOCUMENT>"
-    preceding = _CONTEXT_PREFIX + "\n\n".join(formatted_documents)
-    separator = "\n\n" if formatted_documents else ""
-
-    # Sisa anggaran token setelah dikurangi teks pembungkus dan dokumen sebelumnya
-    overhead = count_tokens(preceding + separator + block_prefix + block_suffix + _CONTEXT_SUFFIX)
-    available = max(0, settings.MAX_CONTEXT_TOKENS - overhead)
-    safe_content = truncate_to_tokens(safe_content, available)
-
-    while safe_content:
-        block = block_prefix + safe_content + block_suffix
-        candidate = preceding + separator + block + _CONTEXT_SUFFIX
-        excess = count_tokens(candidate) - settings.MAX_CONTEXT_TOKENS
-        if excess <= 0:
-            return block
-        # Batas token bisa bergeser saat dua teks digabung, jadi hitung ulang
-        # teks gabungan yang sebenarnya lalu potong lagi sedikit.
-        safe_content = truncate_to_tokens(safe_content, count_tokens(safe_content) - excess - 1)
-    return ""
-
-
-def _extract_document(
-    document: Document | dict[str, Any] | Any,
-) -> tuple[str, dict[str, Any]]:
-    """Extract content and metadata from supported document types."""
-    if isinstance(document, Document):
-        return document.page_content, document.metadata or {}
-
-    if isinstance(document, dict):
-        content = (
-            document.get("content")
-            or document.get("page_content")
-            or ""
-        )
-        return content, document
-
-    return str(document), {}
-
-def postprocess_answer(answer: str) -> str:
-    """Normalize whitespace without silently deleting or replacing claims."""
-    return re.sub(r"\n{3,}", "\n\n", answer.strip())
-
-
 _GUIDE_REFERENCE = (
     r"\b(?:buku\s+)?panduan\s+(?:penulisan\s+tugas\s+akhir\s+)?"
     r"(?:(?P<NON_SKRIPSI>(?:tugas\s+akhir\s+)?non[\s_-]*skripsi)"
@@ -317,184 +183,6 @@ _CITATION_VERB = re.compile(
 )
 _NAMED_GUIDE = re.compile(_GUIDE_REFERENCE, re.IGNORECASE)
 
-
-def build_sources(
-    documents: list[Document] | list[dict[str, Any]] | str,
-    limit: int = 3,
-    *,
-    answer: str | None = None,
-) -> list[dict[str, Any]]:
-    """Link only cited guides and give each cited guide a slot when possible."""
-    if isinstance(documents, str):
-        return []
-
-    selected = documents
-    if answer is not None:
-        plain_answer = re.sub(r"[*\x60]|(?<!\w)_|_(?!\w)", "", answer)
-        references = list(_NAMED_GUIDE.finditer(plain_answer))
-        if not any(
-            _CITATION_PREFIX.search(plain_answer[:reference.start()])
-            or _CITATION_VERB.match(plain_answer, reference.end())
-            for reference in references
-        ):
-            return []
-        domains = {reference.lastgroup for reference in references}
-        first_by_domain = {}
-        other_matches = []
-        for document in documents:
-            domain = detect_panduan_type(_extract_document(document)[1])
-            if domain in domains:
-                if domain in first_by_domain:
-                    other_matches.append(document)
-                else:
-                    first_by_domain[domain] = document
-        selected = [*first_by_domain.values(), *other_matches]
-
-    sources = []
-
-    for document in selected[:limit]:
-        content, metadata = _extract_document(document)
-
-        sources.append(
-            {
-                "parent_id": metadata.get("parent_id", ""),
-                "title": metadata.get("title", ""),
-                "section": metadata.get("section", ""),
-                "source": metadata.get("source", ""),
-                "domain": detect_panduan_type(metadata),
-                "pages": printed_page_labels(metadata),
-                "pdf_pages": pdf_page_indices(printed_page_labels(metadata)),
-                "relevance_score": metadata.get(
-                    "cross_encoder_score", metadata.get("best_child_score")
-                ),
-                "score_source": metadata.get(
-                    "score_source", "cross_encoder"
-                ),
-                "chunk_preview": (
-                    f"{content[:200]}..."
-                    if content
-                    else ""
-                ),
-                "matched_children": metadata.get(
-                    "matched_children", []
-                ),
-            }
-        )
-
-    return sources
-
-def estimate_prompt_tokens(
-    question: str,
-    context: str,
-    history: list[dict[str, Any]],
-    conversation_summary: str = "",
-    resolved_question: str | None = None,
-    ta_guide_unselected: bool = False,
-) -> dict[str, int]:
-    """Estimate token usage before the LLM call."""
-    resolved_question = resolved_question or question
-    return {
-        "system": count_tokens(_system_prompt(ta_guide_unselected)),
-        "history": sum(
-            count_tokens(str(message.get("content", "")))
-            for message in history
-        ) + count_tokens(conversation_summary),
-        "context": count_tokens(context),
-        "query": count_tokens(question) + count_tokens(resolved_question),
-    }
-
-
-def resolve_usage(
-    response: Any,
-    estimated_tokens: dict[str, int],
-    answer: str,
-) -> tuple[int, int]:
-    """
-    Prefer actual provider usage metadata.
-    Fall back to local token estimation if unavailable.
-    """
-    usage = getattr(response, "usage_metadata", None)
-
-    if usage:
-        return (
-            usage.get("input_tokens", 0),
-            usage.get("output_tokens", 0),
-        )
-
-    logger.warning(
-        "response.usage_metadata tidak tersedia; "
-        "menggunakan estimasi tiktoken."
-    )
-
-    input_tokens = sum(estimated_tokens.values())
-    output_tokens = count_tokens(answer)
-
-    return input_tokens, output_tokens
-
-
-def record_llm_usage(
-    response: Any,
-    estimated_tokens: dict[str, int],
-    answer: str,
-) -> dict[str, Any]:
-    """Calculate cost and write LLM usage metrics."""
-    input_tokens, output_tokens = resolve_usage(
-        response,
-        estimated_tokens,
-        answer,
-    )
-
-    cost = calculate_llm_cost(
-        settings.llm_model,
-        input_tokens,
-        output_tokens,
-    )
-
-    set_field(
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        llm_cost_usd=cost,
-    )
-
-    return {
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "cost_usd": cost,
-    }
-
-def build_messages(
-    question: str,
-    context: str,
-    history: list[dict[str, Any]],
-    conversation_summary: str = "",
-    resolved_question: str | None = None,
-    ta_guide_unselected: bool = False,
-) -> list[Any]:
-    """Build LangChain messages from system prompt and chat history."""
-    resolved_question = resolved_question or question
-    messages = [SystemMessage(content=_system_prompt(ta_guide_unselected))]
-
-    for message in history:
-        role = message.get("role")
-        content = message.get("content", "")
-
-        if role == "user":
-            messages.append(HumanMessage(content=content))
-        elif role == "assistant":
-            messages.append(AIMessage(content=content))
-
-    human_prompt = ChatPromptTemplate.from_template(
-        USER_PROMPT
-    ).format(
-        conversation_summary=conversation_summary or "-",
-        context=context,
-        question=question,
-        resolved_question=resolved_question,
-    )
-
-    messages.append(HumanMessage(content=human_prompt))
-
-    return messages
 
 class RAGGenerator:
     """Generate answers from retrieved documents and conversation history."""
@@ -593,10 +281,6 @@ class RAGGenerator:
 
         return result
 
-@lru_cache(maxsize=1)
-def get_rag_generator() -> RAGGenerator:
-    return RAGGenerator()
-
 
 def generate_answer(
     question: str,
@@ -614,3 +298,324 @@ def generate_answer(
     )
 
     return result["answer"]
+
+
+@lru_cache(maxsize=1)
+def get_rag_generator() -> RAGGenerator:
+    return RAGGenerator()
+
+
+def estimate_prompt_tokens(
+    question: str,
+    context: str,
+    history: list[dict[str, Any]],
+    conversation_summary: str = "",
+    resolved_question: str | None = None,
+    ta_guide_unselected: bool = False,
+) -> dict[str, int]:
+    """Estimate token usage before the LLM call."""
+    resolved_question = resolved_question or question
+    return {
+        "system": count_tokens(_system_prompt(ta_guide_unselected)),
+        "history": sum(
+            count_tokens(str(message.get("content", "")))
+            for message in history
+        ) + count_tokens(conversation_summary),
+        "context": count_tokens(context),
+        "query": count_tokens(question) + count_tokens(resolved_question),
+    }
+
+
+def build_messages(
+    question: str,
+    context: str,
+    history: list[dict[str, Any]],
+    conversation_summary: str = "",
+    resolved_question: str | None = None,
+    ta_guide_unselected: bool = False,
+) -> list[Any]:
+    """Build LangChain messages from system prompt and chat history."""
+    resolved_question = resolved_question or question
+    messages = [SystemMessage(content=_system_prompt(ta_guide_unselected))]
+
+    for message in history:
+        role = message.get("role")
+        content = message.get("content", "")
+
+        if role == "user":
+            messages.append(HumanMessage(content=content))
+        elif role == "assistant":
+            messages.append(AIMessage(content=content))
+
+    human_prompt = ChatPromptTemplate.from_template(
+        USER_PROMPT
+    ).format(
+        conversation_summary=conversation_summary or "-",
+        context=context,
+        question=question,
+        resolved_question=resolved_question,
+    )
+
+    messages.append(HumanMessage(content=human_prompt))
+
+    return messages
+
+
+def _system_prompt(ta_guide_unselected: bool) -> str:
+    if ta_guide_unselected:
+        return f"{SYSTEM_PROMPT}\n\n{_TA_GUIDE_UNSELECTED_PROMPT}"
+    return SYSTEM_PROMPT
+
+
+@lru_cache(maxsize=1)
+def get_llm() -> ChatOpenAI:
+    """Create and cache the OpenAI chat model instance."""
+    return create_chat_model(settings.llm_model, settings.open_api_key)
+
+
+def postprocess_answer(answer: str) -> str:
+    """Normalize whitespace without silently deleting or replacing claims."""
+    return re.sub(r"\n{3,}", "\n\n", answer.strip())
+
+
+def record_llm_usage(
+    response: Any,
+    estimated_tokens: dict[str, int],
+    answer: str,
+) -> dict[str, Any]:
+    """Calculate cost and write LLM usage metrics."""
+    input_tokens, output_tokens = resolve_usage(
+        response,
+        estimated_tokens,
+        answer,
+    )
+
+    cost = calculate_llm_cost(
+        settings.llm_model,
+        input_tokens,
+        output_tokens,
+    )
+
+    set_field(
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        llm_cost_usd=cost,
+    )
+
+    return {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cost_usd": cost,
+    }
+
+
+def resolve_usage(
+    response: Any,
+    estimated_tokens: dict[str, int],
+    answer: str,
+) -> tuple[int, int]:
+    """
+    Prefer actual provider usage metadata.
+    Fall back to local token estimation if unavailable.
+    """
+    usage = getattr(response, "usage_metadata", None)
+
+    if usage:
+        return (
+            usage.get("input_tokens", 0),
+            usage.get("output_tokens", 0),
+        )
+
+    logger.warning(
+        "response.usage_metadata tidak tersedia; "
+        "menggunakan estimasi tiktoken."
+    )
+
+    input_tokens = sum(estimated_tokens.values())
+    output_tokens = count_tokens(answer)
+
+    return input_tokens, output_tokens
+
+
+def build_sources(
+    documents: list[Document] | list[dict[str, Any]] | str,
+    limit: int = 3,
+    *,
+    answer: str | None = None,
+) -> list[dict[str, Any]]:
+    """Link only cited guides and give each cited guide a slot when possible."""
+    if isinstance(documents, str):
+        return []
+
+    selected = documents
+    if answer is not None:
+        plain_answer = re.sub(r"[*\x60]|(?<!\w)_|_(?!\w)", "", answer)
+        references = list(_NAMED_GUIDE.finditer(plain_answer))
+        if not any(
+            _CITATION_PREFIX.search(plain_answer[:reference.start()])
+            or _CITATION_VERB.match(plain_answer, reference.end())
+            for reference in references
+        ):
+            return []
+        domains = {reference.lastgroup for reference in references}
+        first_by_domain = {}
+        other_matches = []
+        for document in documents:
+            domain = detect_panduan_type(_extract_document(document)[1])
+            if domain in domains:
+                if domain in first_by_domain:
+                    other_matches.append(document)
+                else:
+                    first_by_domain[domain] = document
+        selected = [*first_by_domain.values(), *other_matches]
+
+    sources = []
+
+    for document in selected[:limit]:
+        content, metadata = _extract_document(document)
+
+        sources.append(
+            {
+                "parent_id": metadata.get("parent_id", ""),
+                "title": metadata.get("title", ""),
+                "section": metadata.get("section", ""),
+                "source": metadata.get("source", ""),
+                "domain": detect_panduan_type(metadata),
+                "pages": printed_page_labels(metadata),
+                "pdf_pages": pdf_page_indices(printed_page_labels(metadata)),
+                "relevance_score": metadata.get(
+                    "cross_encoder_score", metadata.get("best_child_score")
+                ),
+                "score_source": metadata.get(
+                    "score_source", "cross_encoder"
+                ),
+                "chunk_preview": (
+                    f"{content[:200]}..."
+                    if content
+                    else ""
+                ),
+                "matched_children": metadata.get(
+                    "matched_children", []
+                ),
+            }
+        )
+
+    return sources
+
+
+def format_context(
+    documents: list[Document] | list[dict[str, Any]] | str,
+) -> str:
+    """Return the bounded document context sent to the model."""
+    return _prepare_context(documents)[0]
+
+
+def _prepare_context(
+    documents: list[Document] | list[dict[str, Any]] | str,
+) -> tuple[str, list[Document | dict[str, Any]]]:
+    """Susun teks konteks untuk LLM dan catat dokumen yang benar-benar masuk.
+
+    Setiap dokumen diberi label sumber (_build_document_header) dan dibungkus
+    tag <UNTRUSTED_DOCUMENT>. Total konteks dibatasi MAX_CONTEXT_TOKENS;
+    dokumen yang tidak muat dipotong (_fit_document_block) atau dilewati.
+
+    Returns:
+        (teks konteks, daftar dokumen yang masuk ke konteks)
+    """
+    if isinstance(documents, str):
+        return truncate_to_tokens(documents.strip(), settings.MAX_CONTEXT_TOKENS) or (
+            "Tidak ada dokumen konteks yang tersedia."
+        ), []
+
+    if not documents:
+        return _NO_DOCUMENT_CONTEXT, []
+
+    formatted_documents: list[str] = []
+    included_documents: list[Document | dict[str, Any]] = []
+
+    for document in documents:
+        content, metadata = _extract_document(document)
+        header = _build_document_header(metadata)
+
+        block = _fit_document_block(header, content, formatted_documents)
+        if block:
+            formatted_documents.append(block)
+            included_documents.append(document)
+
+        context_is_full = count_tokens(
+            _CONTEXT_PREFIX + "\n\n".join(formatted_documents) + _CONTEXT_SUFFIX
+        ) >= settings.MAX_CONTEXT_TOKENS
+        if not block or context_is_full:
+            break
+
+    return _CONTEXT_PREFIX + "\n\n".join(formatted_documents) + _CONTEXT_SUFFIX, included_documents
+
+
+def _extract_document(
+    document: Document | dict[str, Any] | Any,
+) -> tuple[str, dict[str, Any]]:
+    """Extract content and metadata from supported document types."""
+    if isinstance(document, Document):
+        return document.page_content, document.metadata or {}
+
+    if isinstance(document, dict):
+        content = (
+            document.get("content")
+            or document.get("page_content")
+            or ""
+        )
+        return content, document
+
+    return str(document), {}
+
+
+def _build_document_header(metadata: dict[str, Any]) -> str:
+    """Label sumber satu dokumen, misal:
+    [Sumber: Buku Panduan KKP] — BAB III > ... | Halaman tercetak: 12–13
+    """
+    panduan_type = detect_panduan_type(metadata)
+    section = metadata.get("section", "")
+    title = metadata.get("title", "")
+    matched_children = metadata.get("matched_children", [])
+
+    header = f"[Sumber: Buku Panduan {panduan_type}]"
+    if section:
+        header += f" — {section}"
+    if title and title != section:
+        header += f" — {title}"
+
+    printed_pages = printed_page_labels(metadata)
+    if printed_pages:
+        header += f" | Halaman tercetak: {format_printed_pages(printed_pages)}"
+
+    if matched_children:
+        header += f" | Child Chunks: {len(matched_children)}"
+    return header
+
+
+def _fit_document_block(header: str, content: str, formatted_documents: list[str]) -> str:
+    """Bungkus satu dokumen dan potong isinya agar total konteks tetap muat.
+
+    Mengembalikan blok teks siap pakai, atau "" jika tidak ada sisa anggaran token.
+    """
+    safe_content = isolate_untrusted_text(content)
+    block_prefix = f"<UNTRUSTED_DOCUMENT>\n{isolate_untrusted_text(header)}\n"
+    block_suffix = "\n</UNTRUSTED_DOCUMENT>"
+    preceding = _CONTEXT_PREFIX + "\n\n".join(formatted_documents)
+    separator = "\n\n" if formatted_documents else ""
+
+    # Sisa anggaran token setelah dikurangi teks pembungkus dan dokumen sebelumnya
+    overhead = count_tokens(preceding + separator + block_prefix + block_suffix + _CONTEXT_SUFFIX)
+    available = max(0, settings.MAX_CONTEXT_TOKENS - overhead)
+    safe_content = truncate_to_tokens(safe_content, available)
+
+    while safe_content:
+        block = block_prefix + safe_content + block_suffix
+        candidate = preceding + separator + block + _CONTEXT_SUFFIX
+        excess = count_tokens(candidate) - settings.MAX_CONTEXT_TOKENS
+        if excess <= 0:
+            return block
+        # Batas token bisa bergeser saat dua teks digabung, jadi hitung ulang
+        # teks gabungan yang sebenarnya lalu potong lagi sedikit.
+        safe_content = truncate_to_tokens(safe_content, count_tokens(safe_content) - excess - 1)
+    return ""

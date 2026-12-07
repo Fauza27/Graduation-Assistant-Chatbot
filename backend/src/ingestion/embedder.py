@@ -7,14 +7,63 @@ from tqdm import tqdm
 from config.settings import get_settings
 
 
-def _get_supabase_client() -> Client:
-    settings = get_settings()
-    return create_client(settings.supabase_url, settings.supabase_service_key)
+def run_ingestion(
+    child_chunks_path: str,
+    parent_chunks_path: str,
+) -> dict:
+    from src.ingestion.loader import (
+        load_child_chunks,
+        load_parent_chunks,
+        validate_parent_child_links,
+    )
+
+    # 1. Load data
+    logger.info("=" * 60)
+    logger.info("STEP 1: Loading chunks from JSON...")
+    children = load_child_chunks(child_chunks_path)
+    parents = load_parent_chunks(parent_chunks_path)
+    validate_parent_child_links(parents, children)
+
+    # 2. Build mapping child → parent
+    child_to_parent_map = build_child_to_parent_map(parents)
+
+    # 3. Embed child chunks
+    logger.info("=" * 60)
+    logger.info("STEP 2: Generating embeddings untuk child chunks...")
+    child_texts = [c["content"] for c in children]
+    embeddings = get_openai_embeddings(child_texts)
+
+    # 4. Upsert parent chunks
+    logger.info("=" * 60)
+    logger.info("STEP 3: Upsert parent chunks to Supabase...")
+    n_parents = upsert_parent_chunks(parents)
+
+    # 5. Upsert child chunks + embeddings
+    logger.info("=" * 60)
+    logger.info("STEP 4: Upsert child chunks + embeddings to Supabase...")
+    n_children = upsert_child_chunks_with_embeddings(
+        children, embeddings, child_to_parent_map
+    )
+
+    stats = {
+        "total_parents": len(parents),
+        "total_children": len(children),
+        "new_parents_inserted": n_parents,
+        "new_children_inserted": n_children,
+        "embedding_dimension": len(embeddings[0]) if embeddings else 0,
+    }
+
+    logger.info("=" * 60)
+    logger.info(f"Ingestion completed: {stats}")
+    return stats
 
 
-def _get_openai_client() -> OpenAI:
-    settings = get_settings()
-    return OpenAI(api_key=settings.open_api_key)
+def build_child_to_parent_map(parents: list[dict]) -> dict[str, str]:
+    mapping = {}
+    for parent in parents:
+        for child_id in parent["child_ids"]:
+            mapping[child_id] = parent["parent_id"]
+    return mapping
 
 
 def get_openai_embeddings(
@@ -50,14 +99,9 @@ def get_openai_embeddings(
     return all_embeddings
 
 
-def _build_metadata_json(child: dict) -> dict:
-    return {
-        "parent_id": child.get("parent_id", ""),
-        "title": child.get("title", ""),
-        "section": child.get("section", ""),
-        "pages": child.get("pages", []),
-        "source": child.get("source", ""),
-    }
+def _get_openai_client() -> OpenAI:
+    settings = get_settings()
+    return OpenAI(api_key=settings.open_api_key)
 
 
 def upsert_parent_chunks(parents: list[dict]) -> int:
@@ -173,60 +217,16 @@ def upsert_child_chunks_with_embeddings(
     return total_inserted
 
 
-def build_child_to_parent_map(parents: list[dict]) -> dict[str, str]:
-    mapping = {}
-    for parent in parents:
-        for child_id in parent["child_ids"]:
-            mapping[child_id] = parent["parent_id"]
-    return mapping
+def _get_supabase_client() -> Client:
+    settings = get_settings()
+    return create_client(settings.supabase_url, settings.supabase_service_key)
 
 
-def run_ingestion(
-    child_chunks_path: str,
-    parent_chunks_path: str,
-) -> dict:
-    from src.ingestion.loader import (
-        load_child_chunks,
-        load_parent_chunks,
-        validate_parent_child_links,
-    )
-
-    # 1. Load data
-    logger.info("=" * 60)
-    logger.info("STEP 1: Loading chunks from JSON...")
-    children = load_child_chunks(child_chunks_path)
-    parents = load_parent_chunks(parent_chunks_path)
-    validate_parent_child_links(parents, children)
-
-    # 2. Build mapping child → parent
-    child_to_parent_map = build_child_to_parent_map(parents)
-
-    # 3. Embed child chunks
-    logger.info("=" * 60)
-    logger.info("STEP 2: Generating embeddings untuk child chunks...")
-    child_texts = [c["content"] for c in children]
-    embeddings = get_openai_embeddings(child_texts)
-
-    # 4. Upsert parent chunks
-    logger.info("=" * 60)
-    logger.info("STEP 3: Upsert parent chunks to Supabase...")
-    n_parents = upsert_parent_chunks(parents)
-
-    # 5. Upsert child chunks + embeddings
-    logger.info("=" * 60)
-    logger.info("STEP 4: Upsert child chunks + embeddings to Supabase...")
-    n_children = upsert_child_chunks_with_embeddings(
-        children, embeddings, child_to_parent_map
-    )
-
-    stats = {
-        "total_parents": len(parents),
-        "total_children": len(children),
-        "new_parents_inserted": n_parents,
-        "new_children_inserted": n_children,
-        "embedding_dimension": len(embeddings[0]) if embeddings else 0,
+def _build_metadata_json(child: dict) -> dict:
+    return {
+        "parent_id": child.get("parent_id", ""),
+        "title": child.get("title", ""),
+        "section": child.get("section", ""),
+        "pages": child.get("pages", []),
+        "source": child.get("source", ""),
     }
-
-    logger.info("=" * 60)
-    logger.info(f"Ingestion completed: {stats}")
-    return stats

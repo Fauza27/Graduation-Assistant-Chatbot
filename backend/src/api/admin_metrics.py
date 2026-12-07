@@ -19,10 +19,64 @@ from src.admin.auth import get_current_admin
 router = APIRouter(prefix="/admin/metrics", tags=["Admin Metrics"])
 
 
-@lru_cache(maxsize=1)
-def _get_supabase_client() -> Client:
-    settings = get_settings()
-    return create_client(settings.supabase_url, settings.supabase_service_key)
+# Investigasi & drill-down — dipakai oleh dashboard Monitoring
+# untuk fitur "klik lebih dalam": ranking latency per tahap,
+# detail 1 request, histori lengkap, list error dengan user,
+# list pertanyaan per domain/no-relevant-doc, detail cross-encoder.
+#
+# Desain: SATU endpoint list mentah (`/query-log`) dipakai untuk semua
+# variasi filter/urut/paginasi di sisi frontend (mengikuti pola query log
+# terpadu di mockup), plus SATU endpoint detail (`/request/{id}`) yang juga
+# menyertakan `retrieval_detail` (skor cross-encoder per dokumen kandidat).
+
+_QUERY_LOG_FIELDS = (
+    "request_id,created_at,session_id,mahasiswa_id,username,channel,question,"
+    "domain_detected,status,error_source,error_type,total_ms,"
+    "stage_validation_ms,stage_session_load_ms,stage_reformulation_ms,"
+    "stage_embedding_ms,stage_retrieval_ms,stage_reranking_ms,"
+    "stage_parent_assembly_ms,stage_generation_ms,stage_db_save_ms,"
+    "num_docs_retrieved,num_docs_after_rerank,top_cross_encoder_score,"
+    "avg_cross_encoder_score,is_no_relevant_doc"
+)
+
+
+@router.get("/latency", summary="A1/A3: latency percentile & throughput per jam")
+async def get_latency_stats(days: int = Query(default=7, ge=1, le=90), admin: dict = Depends(get_current_admin)):
+    return _view_response("v_latency_stats_hourly", days, order_col="bucket")
+
+
+@router.get("/stage-breakdown", summary="A2: rata-rata durasi tiap tahap pipeline per hari")
+async def get_stage_breakdown(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
+    return _view_response("v_stage_breakdown_daily", days)
+
+
+@router.get("/errors", summary="B1/B4: error rate & quota rejection rate per hari")
+async def get_error_stats(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
+    return _view_response("v_error_stats_daily", days)
+
+
+@router.get("/errors/breakdown", summary="B2: breakdown error by source")
+async def get_error_breakdown(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
+    return _view_response("v_error_breakdown_daily", days)
+
+
+@router.get("/openai-retry", summary="B3: retry rate ke OpenAI")
+async def get_openai_retry_stats(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
+    return _view_response("v_openai_retry_stats_daily", days)
+
+
+def _view_response(view_name: str, days: int, order_col: str = "day") -> dict[str, Any]:
+    """Return one consistent API envelope for every metrics view.
+
+    ``_select_view`` also returns diagnostic metadata.  Keeping that metadata
+    beside ``data`` prevents the accidental ``data.data`` response shape that
+    previously broke every array consumer in the monitoring UI.
+    """
+    result = _select_view(view_name, days, order_col=order_col)
+    return {
+        "data": result["data"],
+        **result["metadata"],
+    }
 
 
 def _select_view(view_name: str, days: int, order_col: str = "day") -> dict[str, Any]:
@@ -60,45 +114,6 @@ def _select_view(view_name: str, days: int, order_col: str = "day") -> dict[str,
             "total_records": len(response.data or [])
         }
     }
-
-
-def _view_response(view_name: str, days: int, order_col: str = "day") -> dict[str, Any]:
-    """Return one consistent API envelope for every metrics view.
-
-    ``_select_view`` also returns diagnostic metadata.  Keeping that metadata
-    beside ``data`` prevents the accidental ``data.data`` response shape that
-    previously broke every array consumer in the monitoring UI.
-    """
-    result = _select_view(view_name, days, order_col=order_col)
-    return {
-        "data": result["data"],
-        **result["metadata"],
-    }
-
-
-@router.get("/latency", summary="A1/A3: latency percentile & throughput per jam")
-async def get_latency_stats(days: int = Query(default=7, ge=1, le=90), admin: dict = Depends(get_current_admin)):
-    return _view_response("v_latency_stats_hourly", days, order_col="bucket")
-
-
-@router.get("/stage-breakdown", summary="A2: rata-rata durasi tiap tahap pipeline per hari")
-async def get_stage_breakdown(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
-    return _view_response("v_stage_breakdown_daily", days)
-
-
-@router.get("/errors", summary="B1/B4: error rate & quota rejection rate per hari")
-async def get_error_stats(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
-    return _view_response("v_error_stats_daily", days)
-
-
-@router.get("/errors/breakdown", summary="B2: breakdown error by source")
-async def get_error_breakdown(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
-    return _view_response("v_error_breakdown_daily", days)
-
-
-@router.get("/openai-retry", summary="B3: retry rate ke OpenAI")
-async def get_openai_retry_stats(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
-    return _view_response("v_openai_retry_stats_daily", days)
 
 
 @router.get("/system/overview", summary="Dashboard overview dengan key metrics")
@@ -167,29 +182,6 @@ async def get_system_overview(days: int = Query(default=7, ge=1, le=30), admin: 
         }
 
 
-# ============================================================
-# Investigasi & drill-down — dipakai oleh dashboard Monitoring
-# untuk fitur "klik lebih dalam": ranking latency per tahap,
-# detail 1 request, histori lengkap, list error dengan user,
-# list pertanyaan per domain/no-relevant-doc, detail cross-encoder.
-#
-# Desain: SATU endpoint list mentah (`/query-log`) dipakai untuk semua
-# variasi filter/urut/paginasi di sisi frontend (mengikuti pola query log
-# terpadu di mockup), plus SATU endpoint detail (`/request/{id}`) yang juga
-# menyertakan `retrieval_detail` (skor cross-encoder per dokumen kandidat).
-# ============================================================
-
-_QUERY_LOG_FIELDS = (
-    "request_id,created_at,session_id,mahasiswa_id,username,channel,question,"
-    "domain_detected,status,error_source,error_type,total_ms,"
-    "stage_validation_ms,stage_session_load_ms,stage_reformulation_ms,"
-    "stage_embedding_ms,stage_retrieval_ms,stage_reranking_ms,"
-    "stage_parent_assembly_ms,stage_generation_ms,stage_db_save_ms,"
-    "num_docs_retrieved,num_docs_after_rerank,top_cross_encoder_score,"
-    "avg_cross_encoder_score,is_no_relevant_doc"
-)
-
-
 @router.get("/query-log", summary="Investigasi: daftar mentah request untuk drill-down (klik tahap/error/domain/dsb)")
 async def get_query_log(
     days: int = Query(default=7, ge=1, le=90),
@@ -217,3 +209,9 @@ async def get_request_detail(request_id: str, admin: dict = Depends(get_current_
     if not rows:
         raise HTTPException(status_code=404, detail="request_id tidak ditemukan")
     return {"data": rows[0]}
+
+
+@lru_cache(maxsize=1)
+def _get_supabase_client() -> Client:
+    settings = get_settings()
+    return create_client(settings.supabase_url, settings.supabase_service_key)

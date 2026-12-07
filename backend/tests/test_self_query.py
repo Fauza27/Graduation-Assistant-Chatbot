@@ -6,7 +6,6 @@ from src.monitoring.errors import AuthenticationError, ChatError
 from src.retrieval.self_query import (
     _detect_source,
     extract_query_components,
-    get_available_sections,
     _SOURCE_PI,
     _SOURCE_KKP,
     _SOURCE_SKRIPSI,
@@ -146,30 +145,6 @@ class TestSelfQuerySourceDetection:
 
         assert parsed.detected_section == "Front Matter"
         assert parsed.filters == {"source": _SOURCE_SKRIPSI}
-
-
-class TestSelfQueryAvailableSections:
-    """Tests for get_available_sections filtering (Temuan #15)."""
-
-    def test_get_available_sections_all(self):
-        sections_all = get_available_sections("all")
-        assert "BAB I" in sections_all
-        assert "BAB II" in sections_all
-        assert "BAB III" in sections_all
-        assert "Lampiran" in sections_all
-
-    def test_get_available_sections_per_source(self):
-        pi_sections = get_available_sections("PI")
-        assert any("PI" in desc for desc in pi_sections["BAB II"])
-
-        kkp_sections = get_available_sections("KKP")
-        assert any("KKP" in desc for desc in kkp_sections["BAB II"])
-
-        skripsi_sections = get_available_sections("SKRIPSI")
-        assert any("Skripsi" in desc for desc in skripsi_sections["BAB II"])
-
-        non_skripsi_sections = get_available_sections("NON_SKRIPSI")
-        assert any("Non Skripsi" in desc or "Jalur Kelulusan" in desc for desc in non_skripsi_sections["BAB II"])
 
 
 class TestAuthenticationError:

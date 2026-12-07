@@ -10,20 +10,6 @@ class ResourceNotFoundError(Exception):
     """Raised when an admin resource cannot be found."""
 
 
-
-def hash_password(plain_password: str) -> str:
-    """Hashes a password using bcrypt."""
-    salt = bcrypt.gensalt()
-    hashed_bytes = bcrypt.hashpw(plain_password.encode('utf-8'), salt)
-    return hashed_bytes.decode('utf-8')
-
-def verify_password(plain_password: str, password_hash: str) -> bool:
-    """Verifies a password against a hash."""
-    try:
-        return bcrypt.checkpw(plain_password.encode('utf-8'), password_hash.encode('utf-8'))
-    except ValueError:
-        return False
-
 def authenticate_admin(
     username: str,
     plain_password: str,
@@ -63,6 +49,22 @@ def authenticate_admin(
         "full_name": admin_data.get("full_name"),
     }
 
+
+def verify_password(plain_password: str, password_hash: str) -> bool:
+    """Verifies a password against a hash."""
+    try:
+        return bcrypt.checkpw(plain_password.encode('utf-8'), password_hash.encode('utf-8'))
+    except ValueError:
+        return False
+
+
+def hash_password(plain_password: str) -> str:
+    """Hashes a password using bcrypt."""
+    salt = bcrypt.gensalt()
+    hashed_bytes = bcrypt.hashpw(plain_password.encode('utf-8'), salt)
+    return hashed_bytes.decode('utf-8')
+
+
 def issue_admin_token(admin: dict) -> str:
     """Issues a JWT token for the authenticated admin."""
     payload = {
@@ -71,6 +73,7 @@ def issue_admin_token(admin: dict) -> str:
         "role": "admin"
     }
     return create_access_token(payload)
+
 
 def get_current_admin(authorization: str = Header(None)) -> dict:
     """FastAPI dependency to get the current authenticated admin from the token."""

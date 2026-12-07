@@ -45,14 +45,6 @@ SOURCE_FILES = (
 )
 
 
-def implementation_checksums() -> dict[str, str]:
-    """Hash only fixed pipeline files; never inspect .env or credentials."""
-    return {
-        name: sha256((PROJECT_ROOT / name).read_bytes()).hexdigest()
-        for name in SOURCE_FILES
-    }
-
-
 def capture_pipeline_snapshot(settings=None) -> dict:
     settings = settings or get_settings()
     return {
@@ -61,4 +53,12 @@ def capture_pipeline_snapshot(settings=None) -> dict:
         "max_context_tokens": settings.MAX_CONTEXT_TOKENS,
         "rerank_max_content_chars": DEFAULT_MAX_CONTENT_CHARS,
         "implementation_checksums": implementation_checksums(),
+    }
+
+
+def implementation_checksums() -> dict[str, str]:
+    """Hash only fixed pipeline files; never inspect .env or credentials."""
+    return {
+        name: sha256((PROJECT_ROOT / name).read_bytes()).hexdigest()
+        for name in SOURCE_FILES
     }

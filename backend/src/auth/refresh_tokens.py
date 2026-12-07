@@ -26,14 +26,6 @@ class RotatedRefreshToken:
     payload: dict[str, Any]
 
 
-def _hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-def _new_token() -> str:
-    return secrets.token_urlsafe(48)
-
-
 class RefreshTokenService:
     """Persist only token hashes; rotate tokens atomically through a DB RPC."""
 
@@ -123,15 +115,6 @@ class RefreshTokenService:
             logger.warning("Gagal mencabut refresh token: {}", type(exc).__name__)
 
 
-def refresh_cookie_name(role: str = "mahasiswa") -> str:
-    settings = get_settings()
-    return (
-        settings.ADMIN_REFRESH_COOKIE_NAME
-        if role == "admin"
-        else settings.REFRESH_COOKIE_NAME
-    )
-
-
 def set_refresh_cookie(
     response: Response,
     token: str,
@@ -167,3 +150,20 @@ def clear_refresh_cookie(response: Response, role: str = "mahasiswa") -> None:
         domain=settings.REFRESH_COOKIE_DOMAIN,
         path="/api",
     )
+
+
+def refresh_cookie_name(role: str = "mahasiswa") -> str:
+    settings = get_settings()
+    return (
+        settings.ADMIN_REFRESH_COOKIE_NAME
+        if role == "admin"
+        else settings.REFRESH_COOKIE_NAME
+    )
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _new_token() -> str:
+    return secrets.token_urlsafe(48)

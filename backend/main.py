@@ -33,7 +33,7 @@ DATASET_FILES: dict[str, tuple[str, str]] = {
     "skripsi": ("Skripsi/child_chunk_skripsi.json", "Skripsi/parent_chunk_skripsi.json"),
     "non_skripsi": ("Non-Skripsi/child_chunk_non-skripsi.json", "Non-Skripsi/parent_chunk_non-skripsi.json"),
 }
- 
+
 DATASET_GROUPS: dict[str, list[str]] = {
     "both": ["pi", "kkp"],
     "skripsi_only": ["skripsi"],
@@ -41,6 +41,7 @@ DATASET_GROUPS: dict[str, list[str]] = {
     "skripsi_group": ["skripsi", "non_skripsi"],
     "all": list(DATASET_FILES.keys()),
 }
+
 
 class Spinner:
     """Menampilkan animasi loading sederhana di terminal."""
@@ -80,16 +81,6 @@ class Spinner:
 
         return self
 
-    def __exit__(self, exc_type, exc_value, traceback):
-        """Dipanggil ketika keluar dari blok 'with'."""
-
-        self.running = False
-
-        if self.thread is not None:
-            self.thread.join()
-
-        self.clear()
-
     def run(self):
         """Menjalankan animasi spinner."""
 
@@ -108,6 +99,16 @@ class Spinner:
             )
             sys.stdout.flush()
 
+    def __exit__(self, exc_type, exc_value, traceback):
+        """Dipanggil ketika keluar dari blok 'with'."""
+
+        self.running = False
+
+        if self.thread is not None:
+            self.thread.join()
+
+        self.clear()
+
     def clear(self):
         """Menghapus spinner dari terminal."""
 
@@ -116,6 +117,68 @@ class Spinner:
 
             sys.stdout.write("\r" + spaces + "\r")
             sys.stdout.flush()
+
+
+def main() -> None:
+    parser = build_arg_parser()
+    args = parser.parse_args()
+    setup_logger(debug=args.debug)
+ 
+    settings = _load_settings()
+    logger.info(
+        f"Settings loaded: LLM={settings.llm_model}, "
+        f"Embedding={settings.embedding_model}"
+    )
+ 
+    if args.ingest:
+        run_ingest(args.dataset)
+    elif args.evaluate:
+        run_eval(dataset=args.dataset)
+    elif args.evaluate_no_gt:
+        run_eval_no_gt(dataset=args.dataset)
+    elif args.question:
+        _handle_question(args.question, debug=args.debug)
+    elif args.cli:
+        run_interactive(debug=args.debug)
+    else:
+        run_server(settings)
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    """Buat parser argumen CLI."""
+    parser = argparse.ArgumentParser(
+        description="RAG Chatbot - Panduan PI, KKP, TA",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Contoh penggunaan:
+  python main.py                                    # start FastAPI server (REST API + Telegram Bot)
+  python main.py --cli                              # mode CLI interaktif
+  python main.py --question "Apa syarat PI?"        # single question
+  python main.py --ingest --dataset all             # ingest semua dataset (pi, kkp, skripsi, non_skripsi)
+  python main.py --ingest --dataset both            # ingest dataset utama (pi, kkp)
+  python main.py --ingest --dataset skripsi         # ingest data skripsi saja
+  python main.py --evaluate --dataset both          # evaluasi RAGAS dengan ground truth
+  python main.py --evaluate-no-gt                   # evaluasi RAGAS tanpa ground truth
+  python main.py --debug --question "..."           # debug mode
+        """,
+    )
+ 
+    commands = parser.add_mutually_exclusive_group()
+    commands.add_argument("--cli", action="store_true", help="Jalankan mode CLI interaktif")
+    commands.add_argument("--question", "-q", type=str, help="Pertanyaan tunggal (tanpa mode interaktif)")
+    commands.add_argument("--ingest", action="store_true", help="Jalankan ingestion: embed + upload data ke Supabase")
+    commands.add_argument("--evaluate", action="store_true", help="Jalankan evaluasi RAGAS (dengan ground truth)")
+    commands.add_argument("--evaluate-no-gt", action="store_true", help="Jalankan evaluasi RAGAS TANPA ground truth")
+ 
+    parser.add_argument(
+        "--dataset",
+        choices=["pi", "kkp", "skripsi", "non_skripsi", "both", "all"],
+        default="all",
+        help="Dataset untuk --ingest/--evaluate/--evaluate-no-gt: pi, kkp, skripsi, non_skripsi, both, atau all",
+    )
+    parser.add_argument("--debug", action="store_true", help="Tampilkan detail setiap tahap pipeline")
+ 
+    return parser
 
 
 def setup_logger(debug: bool = False) -> None:
@@ -140,6 +203,112 @@ def setup_logger(debug: bool = False) -> None:
         level=level,
         format=log_format,
     )
+
+
+def _load_settings():
+    try:
+        return get_settings()
+    except Exception as e:
+        logger.error(f"Gagal load settings: {e}")
+        logger.error("Pastikan file .env sudah dikonfigurasi dengan benar.")
+        sys.exit(1)
+
+
+def run_ingest(dataset: str = "all") -> None:
+    """Jalankan ingestion (embed + upload ke Supabase) untuk satu dataset
+    atau sekumpulan dataset ("both" = pi+kkp, "all" = semua dataset)."""
+    from src.ingestion.embedder import run_ingestion
+ 
+    names = DATASET_GROUPS.get(dataset, [dataset])
+    for name in names:
+        _ingest_dataset(name, run_ingestion)
+
+
+def _ingest_dataset(name: str, run_ingestion) -> None:
+    if name not in DATASET_FILES:
+        logger.error(f"Dataset tidak dikenali: {name}")
+        sys.exit(1)
+ 
+    child_file, parent_file = DATASET_FILES[name]
+    child_path = PROJECT_ROOT / "extract-pdf" / child_file
+    parent_path = PROJECT_ROOT / "extract-pdf" / parent_file
+ 
+    for path in (child_path, parent_path):
+        if not path.exists():
+            logger.error(f"File tidak ditemukan: {path}")
+            sys.exit(1)
+ 
+    stats = run_ingestion(
+        child_chunks_path=str(child_path),
+        parent_chunks_path=str(parent_path),
+    )
+    logger.info(f"Ingestion selesai untuk {name.upper()}!")
+    logger.info(f"Stats: {stats}")
+
+
+def run_eval(dataset: str = "pi") -> None:
+    """Evaluasi RAG pipeline dengan RAGAS (menggunakan ground truth)."""
+    from src.evaluation.ragas_eval import (
+        run_evaluation,
+        EVAL_QUESTIONS_PI,
+        EVAL_QUESTIONS_KKP,
+    )
+ 
+    eval_question_map = {
+        "pi": EVAL_QUESTIONS_PI,
+        "kkp": EVAL_QUESTIONS_KKP,
+        "both": EVAL_QUESTIONS_PI + EVAL_QUESTIONS_KKP,
+    }
+ 
+    if dataset not in eval_question_map:
+        logger.error(
+            f"Dataset '{dataset}' tidak didukung untuk --evaluate. "
+            f"Pilihan yang valid: {', '.join(eval_question_map)}."
+        )
+        sys.exit(1)
+ 
+    eval_data = eval_question_map[dataset]
+    logger.info(f"Evaluasi dataset: {dataset.upper()} ({len(eval_data)} pertanyaan)")
+ 
+    def pipeline_fn(question: str) -> dict:
+        result = run_rag_pipeline(question, debug=False)
+        return {"answer": result["answer"], "contexts": result["contexts"]}
+ 
+    scores = run_evaluation(pipeline_fn=pipeline_fn, eval_data=eval_data)
+    logger.info(f"Evaluation scores: {scores}")
+
+
+def run_eval_no_gt(dataset: str = "all") -> None:
+    """Evaluasi RAG pipeline TANPA ground truth (lebih objektif)."""
+    from src.evaluation.ragas_eval_no_gt import run_full_evaluation_no_gt
+ 
+    logger.info(f"Memulai evaluasi tanpa ground truth untuk dataset: {dataset}")
+ 
+    def pipeline_fn(question: str):
+        result = run_rag_pipeline(question, debug=False)
+        return result["answer"], result["contexts"]
+ 
+    results, main_file, review_file = run_full_evaluation_no_gt(pipeline_fn, dataset=dataset)
+ 
+    logger.info("Evaluasi selesai!")
+    logger.info(f"Hasil disimpan di: {main_file}")
+    if review_file:
+        logger.info(f"Item untuk review manual disimpan di: {review_file}")
+ 
+    status = "LULUS" if results.get("overall_pass") else "TIDAK LULUS"
+    logger.info(f"Ringkasan (tanpa guardrail failure): {status}")
+
+
+def _handle_question(question: str, debug: bool) -> None:
+    try:
+        result = run_rag_pipeline(question, debug=debug)
+    except Exception as e:
+        logger.error(f"Gagal memproses pertanyaan: {e}")
+        print(f"\nTerjadi error: {e}")
+        sys.exit(1)
+    else:
+        _print_answer(result["answer"], num_docs=len(result.get("contexts", [])))
+
 
 def run_rag_pipeline(question: str, debug: bool = False) -> dict:
     """Jalankan pipeline RAG lengkap: retrieval (self-query -> hybrid search ->
@@ -207,99 +376,7 @@ def run_rag_pipeline(question: str, debug: bool = False) -> dict:
  
     return {"answer": answer, "contexts": contexts_list, "metadata": metadata}
 
-def run_ingest(dataset: str = "all") -> None:
-    """Jalankan ingestion (embed + upload ke Supabase) untuk satu dataset
-    atau sekumpulan dataset ("both" = pi+kkp, "all" = semua dataset)."""
-    from src.ingestion.embedder import run_ingestion
- 
-    names = DATASET_GROUPS.get(dataset, [dataset])
-    for name in names:
-        _ingest_dataset(name, run_ingestion)
 
-def _ingest_dataset(name: str, run_ingestion) -> None:
-    if name not in DATASET_FILES:
-        logger.error(f"Dataset tidak dikenali: {name}")
-        sys.exit(1)
- 
-    child_file, parent_file = DATASET_FILES[name]
-    child_path = PROJECT_ROOT / "extract-pdf" / child_file
-    parent_path = PROJECT_ROOT / "extract-pdf" / parent_file
- 
-    for path in (child_path, parent_path):
-        if not path.exists():
-            logger.error(f"File tidak ditemukan: {path}")
-            sys.exit(1)
- 
-    stats = run_ingestion(
-        child_chunks_path=str(child_path),
-        parent_chunks_path=str(parent_path),
-    )
-    logger.info(f"Ingestion selesai untuk {name.upper()}!")
-    logger.info(f"Stats: {stats}")
-
-def run_eval(dataset: str = "pi") -> None:
-    """Evaluasi RAG pipeline dengan RAGAS (menggunakan ground truth)."""
-    from src.evaluation.ragas_eval import (
-        run_evaluation,
-        EVAL_QUESTIONS_PI,
-        EVAL_QUESTIONS_KKP,
-    )
- 
-    eval_question_map = {
-        "pi": EVAL_QUESTIONS_PI,
-        "kkp": EVAL_QUESTIONS_KKP,
-        "both": EVAL_QUESTIONS_PI + EVAL_QUESTIONS_KKP,
-    }
- 
-    if dataset not in eval_question_map:
-        logger.error(
-            f"Dataset '{dataset}' tidak didukung untuk --evaluate. "
-            f"Pilihan yang valid: {', '.join(eval_question_map)}."
-        )
-        sys.exit(1)
- 
-    eval_data = eval_question_map[dataset]
-    logger.info(f"Evaluasi dataset: {dataset.upper()} ({len(eval_data)} pertanyaan)")
- 
-    def pipeline_fn(question: str) -> dict:
-        result = run_rag_pipeline(question, debug=False)
-        return {"answer": result["answer"], "contexts": result["contexts"]}
- 
-    scores = run_evaluation(pipeline_fn=pipeline_fn, eval_data=eval_data)
-    logger.info(f"Evaluation scores: {scores}")
- 
- 
-def run_eval_no_gt(dataset: str = "all") -> None:
-    """Evaluasi RAG pipeline TANPA ground truth (lebih objektif)."""
-    from src.evaluation.ragas_eval_no_gt import run_full_evaluation_no_gt
- 
-    logger.info(f"Memulai evaluasi tanpa ground truth untuk dataset: {dataset}")
- 
-    def pipeline_fn(question: str):
-        result = run_rag_pipeline(question, debug=False)
-        return result["answer"], result["contexts"]
- 
-    results, main_file, review_file = run_full_evaluation_no_gt(pipeline_fn, dataset=dataset)
- 
-    logger.info("Evaluasi selesai!")
-    logger.info(f"Hasil disimpan di: {main_file}")
-    if review_file:
-        logger.info(f"Item untuk review manual disimpan di: {review_file}")
- 
-    status = "LULUS" if results.get("overall_pass") else "TIDAK LULUS"
-    logger.info(f"Ringkasan (tanpa guardrail failure): {status}")
-
-
-def _print_answer(answer: str, num_docs: int = 0) -> None:
-    print(SEPARATOR)
-    print("JAWABAN:")
-    print(SEPARATOR)
-    print(answer)
-    print(SEPARATOR)
-    if num_docs > 0:
-        print(f"Sumber: {num_docs} dokumen digunakan")
- 
- 
 def run_interactive(debug: bool = False) -> None:
     """Mode CLI interaktif dengan sesi chat yang mempertahankan histori percakapan."""
     from src.services.ai_services import chat
@@ -337,6 +414,17 @@ def run_interactive(debug: bool = False) -> None:
  
         print()
 
+
+def _print_answer(answer: str, num_docs: int = 0) -> None:
+    print(SEPARATOR)
+    print("JAWABAN:")
+    print(SEPARATOR)
+    print(answer)
+    print(SEPARATOR)
+    if num_docs > 0:
+        print(f"Sumber: {num_docs} dokumen digunakan")
+
+
 def run_server(settings) -> None:
     """Start FastAPI server (REST API + Telegram Bot)."""
     port = int(os.environ.get("PORT", 8000))
@@ -355,87 +443,6 @@ def run_server(settings) -> None:
         reload_dirs=[str(PROJECT_ROOT)] if is_reload else None,
     )
 
-def build_arg_parser() -> argparse.ArgumentParser:
-    """Buat parser argumen CLI."""
-    parser = argparse.ArgumentParser(
-        description="RAG Chatbot - Panduan PI, KKP, TA",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Contoh penggunaan:
-  python main.py                                    # start FastAPI server (REST API + Telegram Bot)
-  python main.py --cli                              # mode CLI interaktif
-  python main.py --question "Apa syarat PI?"        # single question
-  python main.py --ingest --dataset all             # ingest semua dataset (pi, kkp, skripsi, non_skripsi)
-  python main.py --ingest --dataset both            # ingest dataset utama (pi, kkp)
-  python main.py --ingest --dataset skripsi         # ingest data skripsi saja
-  python main.py --evaluate --dataset both          # evaluasi RAGAS dengan ground truth
-  python main.py --evaluate-no-gt                   # evaluasi RAGAS tanpa ground truth
-  python main.py --debug --question "..."           # debug mode
-        """,
-    )
- 
-    commands = parser.add_mutually_exclusive_group()
-    commands.add_argument("--cli", action="store_true", help="Jalankan mode CLI interaktif")
-    commands.add_argument("--question", "-q", type=str, help="Pertanyaan tunggal (tanpa mode interaktif)")
-    commands.add_argument("--ingest", action="store_true", help="Jalankan ingestion: embed + upload data ke Supabase")
-    commands.add_argument("--evaluate", action="store_true", help="Jalankan evaluasi RAGAS (dengan ground truth)")
-    commands.add_argument("--evaluate-no-gt", action="store_true", help="Jalankan evaluasi RAGAS TANPA ground truth")
- 
-    parser.add_argument(
-        "--dataset",
-        choices=["pi", "kkp", "skripsi", "non_skripsi", "both", "all"],
-        default="all",
-        help="Dataset untuk --ingest/--evaluate/--evaluate-no-gt: pi, kkp, skripsi, non_skripsi, both, atau all",
-    )
-    parser.add_argument("--debug", action="store_true", help="Tampilkan detail setiap tahap pipeline")
- 
-    return parser
 
-
-def _load_settings():
-    try:
-        return get_settings()
-    except Exception as e:
-        logger.error(f"Gagal load settings: {e}")
-        logger.error("Pastikan file .env sudah dikonfigurasi dengan benar.")
-        sys.exit(1)
- 
- 
-def _handle_question(question: str, debug: bool) -> None:
-    try:
-        result = run_rag_pipeline(question, debug=debug)
-    except Exception as e:
-        logger.error(f"Gagal memproses pertanyaan: {e}")
-        print(f"\nTerjadi error: {e}")
-        sys.exit(1)
-    else:
-        _print_answer(result["answer"], num_docs=len(result.get("contexts", [])))
- 
- 
-def main() -> None:
-    parser = build_arg_parser()
-    args = parser.parse_args()
-    setup_logger(debug=args.debug)
- 
-    settings = _load_settings()
-    logger.info(
-        f"Settings loaded: LLM={settings.llm_model}, "
-        f"Embedding={settings.embedding_model}"
-    )
- 
-    if args.ingest:
-        run_ingest(args.dataset)
-    elif args.evaluate:
-        run_eval(dataset=args.dataset)
-    elif args.evaluate_no_gt:
-        run_eval_no_gt(dataset=args.dataset)
-    elif args.question:
-        _handle_question(args.question, debug=args.debug)
-    elif args.cli:
-        run_interactive(debug=args.debug)
-    else:
-        run_server(settings)
- 
- 
 if __name__ == "__main__":
     main()

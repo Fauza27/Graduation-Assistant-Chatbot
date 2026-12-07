@@ -17,30 +17,8 @@ from src.monitoring.context import new_collector, start_stage, end_stage
 from src.monitoring.writer import persist_quota_rejection
 
 
-async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    user = update.effective_user
-
-    await update.message.reply_text(
-        messages.WELCOME.format(first_name=user.first_name),
-        parse_mode=ParseMode.HTML,
-    )
-
-
-def _format_source_line(source: dict) -> str:
-    """Build one source line with HTML-escaped values to avoid Telegram parse errors."""
-    section = source.get("section", "") or ""
-    title = source.get("title", "") or ""
-
-    if section and title and section != title:
-        source_name = f"{section} — {title}"
-    else:
-        source_name = title or section or "Buku Panduan"
-
-    panduan_type = detect_panduan_type(source)
-
-    safe_name = html.escape(source_name)
-    safe_panduan = html.escape(panduan_type)
-    return f"  • {safe_name} (Buku Panduan {safe_panduan})\n"
+def build_text_chat_handler() -> MessageHandler:
+    return MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_chat)
 
 
 async def handle_text_chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -136,5 +114,27 @@ async def handle_text_chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             pass
 
 
-def build_text_chat_handler() -> MessageHandler:
-    return MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_chat)
+def _format_source_line(source: dict) -> str:
+    """Build one source line with HTML-escaped values to avoid Telegram parse errors."""
+    section = source.get("section", "") or ""
+    title = source.get("title", "") or ""
+
+    if section and title and section != title:
+        source_name = f"{section} — {title}"
+    else:
+        source_name = title or section or "Buku Panduan"
+
+    panduan_type = detect_panduan_type(source)
+
+    safe_name = html.escape(source_name)
+    safe_panduan = html.escape(panduan_type)
+    return f"  • {safe_name} (Buku Panduan {safe_panduan})\n"
+
+
+async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+
+    await update.message.reply_text(
+        messages.WELCOME.format(first_name=user.first_name),
+        parse_mode=ParseMode.HTML,
+    )

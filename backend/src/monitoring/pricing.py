@@ -26,74 +26,6 @@ _EMPTY_PRICING: dict[str, dict[str, Any]] = {
 }
 
 
-def _load_pricing(
-    path: Path = _PRICING_PATH,
-) -> dict[str, dict[str, Any]]:
-    """
-    Load pricing config dari YAML.
-
-    Fungsi ini selalu mengembalikan mapping yang aman dipakai dan tidak
-    melempar exception, karena dipanggil saat import time.
-    """
-    if not path.exists():
-        logger.error(
-            f"Pricing file tidak ditemukan: {path}. "
-            "Cost akan selalu 0."
-        )
-        return _EMPTY_PRICING.copy()
-
-    try:
-        with path.open("r", encoding="utf-8") as file:
-            data = yaml.safe_load(file) or {}
-
-    except yaml.YAMLError as exc:
-        logger.error(
-            f"Gagal mem-parse pricing file {path}: {exc}. "
-            "Cost akan selalu 0 — periksa sintaks pricing.yaml."
-        )
-        return _EMPTY_PRICING.copy()
-
-    except OSError as exc:
-        logger.error(
-            f"Gagal membaca pricing file {path}: {exc}. "
-            "Cost akan selalu 0."
-        )
-        return _EMPTY_PRICING.copy()
-
-    if not isinstance(data, dict):
-        logger.error(
-            f"Format pricing file tidak valid (bukan mapping): {path}. "
-            "Cost akan selalu 0."
-        )
-        return _EMPTY_PRICING.copy()
-
-    # Pastikan top-level section yang dibutuhkan selalu tersedia.
-    llm = data.get("llm", {})
-    embedding = data.get("embedding", {})
-
-    if not isinstance(llm, dict):
-        logger.error(
-            f"Section 'llm' pada {path} tidak valid. "
-            "Menggunakan empty pricing."
-        )
-        llm = {}
-
-    if not isinstance(embedding, dict):
-        logger.error(
-            f"Section 'embedding' pada {path} tidak valid. "
-            "Menggunakan empty pricing."
-        )
-        embedding = {}
-
-    return {
-        "llm": llm,
-        "embedding": embedding,
-    }
-
-
-_PRICING = _load_pricing()
-
-
 def calculate_llm_cost(
     model: str,
     input_tokens: int | None,
@@ -188,3 +120,71 @@ def calculate_embedding_cost(
     cost = tokens / 1_000_000 * input_per_1m
 
     return round(cost, 6)
+
+
+def _load_pricing(
+    path: Path = _PRICING_PATH,
+) -> dict[str, dict[str, Any]]:
+    """
+    Load pricing config dari YAML.
+
+    Fungsi ini selalu mengembalikan mapping yang aman dipakai dan tidak
+    melempar exception, karena dipanggil saat import time.
+    """
+    if not path.exists():
+        logger.error(
+            f"Pricing file tidak ditemukan: {path}. "
+            "Cost akan selalu 0."
+        )
+        return _EMPTY_PRICING.copy()
+
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            data = yaml.safe_load(file) or {}
+
+    except yaml.YAMLError as exc:
+        logger.error(
+            f"Gagal mem-parse pricing file {path}: {exc}. "
+            "Cost akan selalu 0 — periksa sintaks pricing.yaml."
+        )
+        return _EMPTY_PRICING.copy()
+
+    except OSError as exc:
+        logger.error(
+            f"Gagal membaca pricing file {path}: {exc}. "
+            "Cost akan selalu 0."
+        )
+        return _EMPTY_PRICING.copy()
+
+    if not isinstance(data, dict):
+        logger.error(
+            f"Format pricing file tidak valid (bukan mapping): {path}. "
+            "Cost akan selalu 0."
+        )
+        return _EMPTY_PRICING.copy()
+
+    # Pastikan top-level section yang dibutuhkan selalu tersedia.
+    llm = data.get("llm", {})
+    embedding = data.get("embedding", {})
+
+    if not isinstance(llm, dict):
+        logger.error(
+            f"Section 'llm' pada {path} tidak valid. "
+            "Menggunakan empty pricing."
+        )
+        llm = {}
+
+    if not isinstance(embedding, dict):
+        logger.error(
+            f"Section 'embedding' pada {path} tidak valid. "
+            "Menggunakan empty pricing."
+        )
+        embedding = {}
+
+    return {
+        "llm": llm,
+        "embedding": embedding,
+    }
+
+
+_PRICING = _load_pricing()

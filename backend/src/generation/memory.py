@@ -70,6 +70,20 @@ class ConversationMemory:
         if value < 1:
             raise ValueError(f"{name} harus minimal 1")
 
+    def __repr__(self) -> str:
+        return (
+            "ConversationMemory("
+            f"recent_turns={self.turn_count}, "
+            f"tokens={self.history_token_count}/{self.max_history_tokens}, "
+            f"summary={bool(self.summary)}, "
+            f"messages={self.message_count}"
+            ")"
+        )
+
+    @property
+    def message_count(self) -> int:
+        return len(self._turns)
+
     @property
     def turns(self) -> tuple[Turn, ...]:
         """Read-only view terhadap recent turns."""
@@ -80,8 +94,8 @@ class ConversationMemory:
         return not self.summary and not self._turns
 
     @property
-    def message_count(self) -> int:
-        return len(self._turns)
+    def has_prior_context(self) -> bool:
+        return bool(self.summary) or self.turn_count > 0
 
     @property
     def turn_count(self) -> int:
@@ -89,8 +103,11 @@ class ConversationMemory:
         return len(self._get_complete_exchanges())
 
     @property
-    def has_prior_context(self) -> bool:
-        return bool(self.summary) or self.turn_count > 0
+    def needs_compaction(self) -> bool:
+        return (
+            self.history_token_count > self.max_history_tokens
+            and bool(self.get_turns_to_summarize())
+        )
 
     @property
     def history_token_count(self) -> int:
@@ -99,12 +116,25 @@ class ConversationMemory:
         texts.extend(turn.content for turn in self._turns)
         return sum(count_tokens(text) for text in texts)
 
-    @property
-    def needs_compaction(self) -> bool:
-        return (
-            self.history_token_count > self.max_history_tokens
-            and bool(self.get_turns_to_summarize())
-        )
+    def get_turns_to_summarize(self) -> tuple[Turn, ...]:
+        """Return complete exchanges lama yang aman dipindah ke summary."""
+        exchanges = self._get_complete_exchanges()
+        removable_count = max(0, len(exchanges) - self.min_recent_turns)
+        old_exchanges = exchanges[:removable_count]
+        return tuple(turn for exchange in old_exchanges for turn in exchange)
+
+    def _get_complete_exchanges(self) -> list[tuple[Turn, Turn]]:
+        exchanges: list[tuple[Turn, Turn]] = []
+        pending_user: Turn | None = None
+
+        for turn in self._turns:
+            if turn.role == "user":
+                pending_user = turn
+            elif turn.role == "assistant" and pending_user is not None:
+                exchanges.append((pending_user, turn))
+                pending_user = None
+
+        return exchanges
 
     def add_user_turn(
         self,
@@ -127,31 +157,6 @@ class ConversationMemory:
                 sources=list(sources or []),
             )
         )
-
-    def _get_complete_exchanges(self) -> list[tuple[Turn, Turn]]:
-        exchanges: list[tuple[Turn, Turn]] = []
-        pending_user: Turn | None = None
-
-        for turn in self._turns:
-            if turn.role == "user":
-                pending_user = turn
-            elif turn.role == "assistant" and pending_user is not None:
-                exchanges.append((pending_user, turn))
-                pending_user = None
-
-        return exchanges
-
-    def _get_current_pending_user(self) -> Turn | None:
-        if self._turns and self._turns[-1].role == "user":
-            return self._turns[-1]
-        return None
-
-    def get_turns_to_summarize(self) -> tuple[Turn, ...]:
-        """Return complete exchanges lama yang aman dipindah ke summary."""
-        exchanges = self._get_complete_exchanges()
-        removable_count = max(0, len(exchanges) - self.min_recent_turns)
-        old_exchanges = exchanges[:removable_count]
-        return tuple(turn for exchange in old_exchanges for turn in exchange)
 
     def apply_summary(
         self,
@@ -193,12 +198,6 @@ class ConversationMemory:
             turns = turns[:-1]
         return [turn.to_lc_message() for turn in turns]
 
-    def get_last_retrieved_docs(self) -> list[str]:
-        for turn in reversed(self._turns):
-            if turn.role == "assistant" and turn.retrieved_doc_contents:
-                return list(turn.retrieved_doc_contents)
-        return []
-
     def get_last_question(self) -> str | None:
         return next(
             (turn.content for turn in reversed(self._turns) if turn.role == "user"),
@@ -214,14 +213,6 @@ class ConversationMemory:
     def get_previous_question(self) -> str | None:
         questions = [turn.content for turn in self._turns if turn.role == "user"]
         return questions[-2] if len(questions) >= 2 else None
-
-    @property
-    def last_user_question(self) -> str | None:
-        return self.get_last_question()
-
-    @property
-    def previous_user_question(self) -> str | None:
-        return self.get_previous_question()
 
     def get_conversation_summary(
         self,
@@ -245,6 +236,11 @@ class ConversationMemory:
             lines.append(f"{prefix}: {content}")
 
         return "\n".join(lines)
+
+    def _get_current_pending_user(self) -> Turn | None:
+        if self._turns and self._turns[-1].role == "user":
+            return self._turns[-1]
+        return None
 
     def reset(self) -> None:
         self.summary = ""
@@ -276,27 +272,6 @@ class ConversationMemory:
             "sources": list(turn.sources),
             "timestamp": turn.timestamp,
         }
-
-    @classmethod
-    def serialized_turns(
-        cls,
-        data: list[dict[str, Any]] | dict[str, Any] | None,
-    ) -> list[dict[str, Any]]:
-        """Extract turn records dari format legacy maupun format versioned."""
-        if not data:
-            return []
-        if isinstance(data, dict):
-            records = data.get("turns", [])
-        elif isinstance(data, list):
-            records = data
-        else:
-            raise TypeError("Data memory harus berupa list atau dict")
-        return [
-            record
-            for record in records
-            if isinstance(record, dict)
-            and record.get("role") in {"user", "assistant"}
-        ]
 
     @classmethod
     def from_dict(
@@ -339,15 +314,30 @@ class ConversationMemory:
 
         return memory
 
-    def __repr__(self) -> str:
-        return (
-            "ConversationMemory("
-            f"recent_turns={self.turn_count}, "
-            f"tokens={self.history_token_count}/{self.max_history_tokens}, "
-            f"summary={bool(self.summary)}, "
-            f"messages={self.message_count}"
-            ")"
-        )
+    @classmethod
+    def serialized_turns(
+        cls,
+        data: list[dict[str, Any]] | dict[str, Any] | None,
+    ) -> list[dict[str, Any]]:
+        """Extract turn records dari format legacy maupun format versioned."""
+        if not data:
+            return []
+        if isinstance(data, dict):
+            records = data.get("turns", [])
+        elif isinstance(data, list):
+            records = data
+        else:
+            raise TypeError("Data memory harus berupa list atau dict")
+        return [
+            record
+            for record in records
+            if isinstance(record, dict)
+            and record.get("role") in {"user", "assistant"}
+        ]
+
+
+def create_conversation_memory() -> ConversationMemory:
+    return ConversationMemory(**get_memory_config())
 
 
 def get_memory_config() -> dict[str, int]:
@@ -360,7 +350,3 @@ def get_memory_config() -> dict[str, int]:
         "min_recent_turns": settings.MEMORY_MIN_RECENT_TURNS,
         "summary_max_tokens": settings.MEMORY_SUMMARY_MAX_TOKENS,
     }
-
-
-def create_conversation_memory() -> ConversationMemory:
-    return ConversationMemory(**get_memory_config())

@@ -221,6 +221,64 @@ class HybridSearcher:
 
         return embedding
 
+    def _fts_fallback(
+        self,
+        expanded_query: str,
+        filters: dict[str, str],
+        match_count: int,
+    ) -> list[dict[str, Any]]:
+        """Run pure Full-Text Search fallback via search_fts_child_documents RPC."""
+        logger.info(
+            "Fallback ke FTS-only via search_fts_child_documents..."
+        )
+
+        start_stage("retrieval")
+        started_at = time.time()
+
+        try:
+            response = self._supabase.rpc(
+                "search_fts_child_documents",
+                {
+                    "query_text": expanded_query,
+                    "match_count": match_count,
+                    "filter_section": filters.get("section"),
+                    "filter_source": filters.get("source"),
+                },
+            ).execute()
+        except Exception as exc:
+            logger.error(
+                "Fallback FTS search RPC gagal: {}",
+                exc,
+            )
+            end_stage()
+            raise RetrievalError("FTS fallback database RPC gagal") from exc
+
+        elapsed = time.time() - started_at
+        end_stage()
+
+        logger.info(
+            "[Profile] Supabase FTS Fallback RPC: {:.2f}s",
+            elapsed,
+        )
+
+        if not response.data:
+            logger.warning(
+                "FTS search fallback tidak menghasilkan dokumen."
+            )
+            return []
+
+        normalized_rows: list[dict[str, Any]] = []
+        for row in response.data:
+            normalized = dict(row)
+            # Normalisasi fts_rank ke rrf_score agar seragam dengan output RRF
+            normalized["rrf_score"] = normalized.get(
+                "fts_rank",
+                0.0,
+            )
+            normalized_rows.append(normalized)
+
+        return normalized_rows
+
     def _execute_search(
         self,
         original_query: str,
@@ -354,64 +412,6 @@ class HybridSearcher:
             normalized_rows.append(
                 normalized
             )
-
-        return normalized_rows
-
-    def _fts_fallback(
-        self,
-        expanded_query: str,
-        filters: dict[str, str],
-        match_count: int,
-    ) -> list[dict[str, Any]]:
-        """Run pure Full-Text Search fallback via search_fts_child_documents RPC."""
-        logger.info(
-            "Fallback ke FTS-only via search_fts_child_documents..."
-        )
-
-        start_stage("retrieval")
-        started_at = time.time()
-
-        try:
-            response = self._supabase.rpc(
-                "search_fts_child_documents",
-                {
-                    "query_text": expanded_query,
-                    "match_count": match_count,
-                    "filter_section": filters.get("section"),
-                    "filter_source": filters.get("source"),
-                },
-            ).execute()
-        except Exception as exc:
-            logger.error(
-                "Fallback FTS search RPC gagal: {}",
-                exc,
-            )
-            end_stage()
-            raise RetrievalError("FTS fallback database RPC gagal") from exc
-
-        elapsed = time.time() - started_at
-        end_stage()
-
-        logger.info(
-            "[Profile] Supabase FTS Fallback RPC: {:.2f}s",
-            elapsed,
-        )
-
-        if not response.data:
-            logger.warning(
-                "FTS search fallback tidak menghasilkan dokumen."
-            )
-            return []
-
-        normalized_rows: list[dict[str, Any]] = []
-        for row in response.data:
-            normalized = dict(row)
-            # Normalisasi fts_rank ke rrf_score agar seragam dengan output RRF
-            normalized["rrf_score"] = normalized.get(
-                "fts_rank",
-                0.0,
-            )
-            normalized_rows.append(normalized)
 
         return normalized_rows
 

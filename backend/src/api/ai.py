@@ -36,37 +36,6 @@ _SESSION_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]+\Z")
 _DISALLOWED_UNICODE_CATEGORIES = frozenset({"Cc", "Cf"})
 
 
-def sanitize_input(text: str, max_length: int = 1000) -> str:
-    """Sanitize user input untuk pertanyaan natural Indonesia.
-
-    Mempertahankan tab, newline, carriage return, dan teks natural,
-    serta menyaring karakter kontrol (Cc) dan format/bidi override (Cf).
-    """
-    if not isinstance(text, str):
-        return ""
-
-    cleaned_chars = [
-        ch for ch in text
-        if (32 <= ord(ch) <= 126 or ch in "\t\n\r")
-        or unicodedata.category(ch) not in _DISALLOWED_UNICODE_CATEGORIES
-    ]
-    text = "".join(cleaned_chars)
-
-    # Normalisasi spasi per baris dan bersihkan whitespace awal/akhir
-    lines = [" ".join(line.split()) for line in text.splitlines()]
-    text = "\n".join(lines).strip()
-
-    # Truncate dilakukan setelah pembersihan & normalisasi
-    return text[:max_length]
-
-
-def validate_session_id(session_id: str) -> bool:
-    """Validate session ID format (alphanumeric, underscore, hyphen, 3-100 karakter)."""
-    if not session_id or not (3 <= len(session_id) <= 100):
-        return False
-    return bool(_SESSION_ID_PATTERN.match(session_id))
-
-
 class ChatRequest(BaseModel):
     query: str = Field(..., min_length=3, max_length=500, description="Pertanyaan dari user")
     session_id: str = Field(..., description="ID sesi percakapan unik per user")
@@ -112,109 +81,35 @@ class ChatResponse(BaseModel):
     error: str | None = None
 
 
-def _authenticate_website_user(request: Request) -> tuple[str, str]:
-    """Verifikasi Bearer token dari header Authorization untuk channel website.
+def sanitize_input(text: str, max_length: int = 1000) -> str:
+    """Sanitize user input untuk pertanyaan natural Indonesia.
 
-    Mengembalikan (mahasiswa_id, username) jika valid; melempar HTTPException
-    (401/403) jika token tidak ada, tidak valid, atau role tidak sesuai.
+    Mempertahankan tab, newline, carriage return, dan teks natural,
+    serta menyaring karakter kontrol (Cc) dan format/bidi override (Cf).
     """
-    auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Token Authorization (Bearer) diperlukan")
+    if not isinstance(text, str):
+        return ""
 
-    token = auth_header[len("Bearer "):].strip()
-    if not token:
-        raise HTTPException(status_code=401, detail="Empty token")
-        
-    payload = verify_access_token(token)
+    cleaned_chars = [
+        ch for ch in text
+        if (32 <= ord(ch) <= 126 or ch in "\t\n\r")
+        or unicodedata.category(ch) not in _DISALLOWED_UNICODE_CATEGORIES
+    ]
+    text = "".join(cleaned_chars)
 
-    # Consistent role validation
-    actual_role = payload.get("role")
-    if actual_role != "mahasiswa":
-        logger.warning("[chat] Ditolak: role token bukan mahasiswa ({})", actual_role)
-        raise HTTPException(
-            status_code=403,
-            detail="Role mahasiswa diperlukan untuk mengakses AI Chatbot",
-        )
+    # Normalisasi spasi per baris dan bersihkan whitespace awal/akhir
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    text = "\n".join(lines).strip()
 
-    mahasiswa_id = payload.get("sub")
-    if not mahasiswa_id:
-        raise HTTPException(status_code=401, detail="Token tidak valid: sub (mahasiswa_id) tidak ditemukan")
-
-    username = payload.get("username", "Mahasiswa")
-    return str(mahasiswa_id), username
+    # Truncate dilakukan setelah pembersihan & normalisasi
+    return text[:max_length]
 
 
-def _enforce_daily_quota(body: ChatRequest, mahasiswa_id: str) -> None:
-    """Tolak request (429) jika mahasiswa sudah melampaui kuota harian."""
-    quota_allowed = check_and_update_quota(
-        user_id=mahasiswa_id,
-        daily_limit=settings.RATE_LIMIT_REQUESTS,
-        allow_on_failure=False,
-    )
-
-    if not quota_allowed:
-        persist_quota_rejection(
-            session_id=body.session_id,
-            channel=body.channel,
-            mahasiswa_id=mahasiswa_id,
-        )
-        raise HTTPException(
-            status_code=429,
-            detail=f"Anda telah mencapai batas kuota harian. Maksimal {settings.RATE_LIMIT_REQUESTS} pertanyaan per hari."
-        )
-
-
-def _record_endpoint_error(
-    collector: RequestMetricsCollector,
-    exc: Exception,
-    default_status_code: int = 500,
-) -> None:
-    """Catat status error ke collector dan simpan metrik jika belum tercatat."""
-    if getattr(collector, "_persisted", False):
-        return
-
-    if isinstance(exc, HTTPException):
-        http_status = exc.status_code
-        if http_status == 429:
-            collector.status = "quota_rejected"
-            collector.error_source = "rate_limit"
-        elif http_status == 403:
-            collector.status = "error"
-            collector.error_source = "channel_restriction"
-        elif http_status == 401:
-            collector.status = "error"
-            collector.error_source = "authentication"
-        else:
-            collector.status = "error"
-            collector.error_source = "validation"
-        collector.error_type = "HTTPException"
-    else:
-        http_status = default_status_code
-        error_source, error_type = classify_exception(exc)
-        collector.status = "error"
-        collector.error_source = error_source
-        collector.error_type = error_type
-
-    collector.http_status = http_status
-    persist_metrics(collector)
-
-
-def _identify_user(body: ChatRequest, request: Request) -> tuple[str, str]:
-    """Tentukan pengirim berdasarkan channel.
-
-    - website  -> wajib token JWT mahasiswa (lihat _authenticate_website_user).
-    - telegram -> ditolak di sini; pesan Telegram harus lewat webhook.
-    - lainnya  -> ditolak (400).
-    """
-    if body.channel == "telegram":
-        raise HTTPException(
-            status_code=403,
-            detail="Akses chat Telegram murni diproses melalui Webhook internal."
-        )
-    if body.channel == "website":
-        return _authenticate_website_user(request)
-    raise HTTPException(status_code=400, detail="Channel tidak dikenali")
+def validate_session_id(session_id: str) -> bool:
+    """Validate session ID format (alphanumeric, underscore, hyphen, 3-100 karakter)."""
+    if not session_id or not (3 <= len(session_id) <= 100):
+        return False
+    return bool(_SESSION_ID_PATTERN.match(session_id))
 
 
 @router.post(
@@ -311,3 +206,108 @@ async def chat_endpoint(body: ChatRequest, request: Request):
         )
     finally:
         clear_current()
+
+
+def _identify_user(body: ChatRequest, request: Request) -> tuple[str, str]:
+    """Tentukan pengirim berdasarkan channel.
+
+    - website  -> wajib token JWT mahasiswa (lihat _authenticate_website_user).
+    - telegram -> ditolak di sini; pesan Telegram harus lewat webhook.
+    - lainnya  -> ditolak (400).
+    """
+    if body.channel == "telegram":
+        raise HTTPException(
+            status_code=403,
+            detail="Akses chat Telegram murni diproses melalui Webhook internal."
+        )
+    if body.channel == "website":
+        return _authenticate_website_user(request)
+    raise HTTPException(status_code=400, detail="Channel tidak dikenali")
+
+
+def _authenticate_website_user(request: Request) -> tuple[str, str]:
+    """Verifikasi Bearer token dari header Authorization untuk channel website.
+
+    Mengembalikan (mahasiswa_id, username) jika valid; melempar HTTPException
+    (401/403) jika token tidak ada, tidak valid, atau role tidak sesuai.
+    """
+    auth_header = request.headers.get("Authorization")
+    if not auth_header or not auth_header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Token Authorization (Bearer) diperlukan")
+
+    token = auth_header[len("Bearer "):].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Empty token")
+        
+    payload = verify_access_token(token)
+
+    # Consistent role validation
+    actual_role = payload.get("role")
+    if actual_role != "mahasiswa":
+        logger.warning("[chat] Ditolak: role token bukan mahasiswa ({})", actual_role)
+        raise HTTPException(
+            status_code=403,
+            detail="Role mahasiswa diperlukan untuk mengakses AI Chatbot",
+        )
+
+    mahasiswa_id = payload.get("sub")
+    if not mahasiswa_id:
+        raise HTTPException(status_code=401, detail="Token tidak valid: sub (mahasiswa_id) tidak ditemukan")
+
+    username = payload.get("username", "Mahasiswa")
+    return str(mahasiswa_id), username
+
+
+def _enforce_daily_quota(body: ChatRequest, mahasiswa_id: str) -> None:
+    """Tolak request (429) jika mahasiswa sudah melampaui kuota harian."""
+    quota_allowed = check_and_update_quota(
+        user_id=mahasiswa_id,
+        daily_limit=settings.RATE_LIMIT_REQUESTS,
+        allow_on_failure=False,
+    )
+
+    if not quota_allowed:
+        persist_quota_rejection(
+            session_id=body.session_id,
+            channel=body.channel,
+            mahasiswa_id=mahasiswa_id,
+        )
+        raise HTTPException(
+            status_code=429,
+            detail=f"Anda telah mencapai batas kuota harian. Maksimal {settings.RATE_LIMIT_REQUESTS} pertanyaan per hari."
+        )
+
+
+def _record_endpoint_error(
+    collector: RequestMetricsCollector,
+    exc: Exception,
+    default_status_code: int = 500,
+) -> None:
+    """Catat status error ke collector dan simpan metrik jika belum tercatat."""
+    if getattr(collector, "_persisted", False):
+        return
+
+    if isinstance(exc, HTTPException):
+        http_status = exc.status_code
+        if http_status == 429:
+            collector.status = "quota_rejected"
+            collector.error_source = "rate_limit"
+        elif http_status == 403:
+            collector.status = "error"
+            collector.error_source = "channel_restriction"
+        elif http_status == 401:
+            collector.status = "error"
+            collector.error_source = "authentication"
+        else:
+            collector.status = "error"
+            collector.error_source = "validation"
+        collector.error_type = "HTTPException"
+    else:
+        http_status = default_status_code
+        error_source, error_type = classify_exception(exc)
+        collector.status = "error"
+        collector.error_source = error_source
+        collector.error_type = error_type
+
+    collector.http_status = http_status
+    persist_metrics(collector)

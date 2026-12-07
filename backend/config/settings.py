@@ -59,9 +59,6 @@ class Settings(BaseSettings):
     # Database Tables
     table_parent_chunks: str = Field(default="parent_documents")
     table_child_chunks: str = Field(default="child_documents")
-    table_user_quotas: str = Field(default="user_quotas")
-    table_chat_logs: str = Field(default="chat_logs")
-    table_conversation_sessions: str = Field(default="conversation_sessions")
     table_mahasiswa_accounts: str = Field(default="mahasiswa_accounts")
 
     # Retrieval Configuration
@@ -80,18 +77,9 @@ class Settings(BaseSettings):
     dense_fallback_threshold: float = Field(default=0.3, ge=0.0, le=1.0, description="Minimum similarity threshold for dense-only fallback search")
 
     # Evaluation Configuration
-    ragas_sample_size: int = Field(default=50, ge=10, le=500)
-    ragas_timeout: int = Field(default=300, ge=60, le=600)
-    EVALUATION_MODEL: Optional[str] = Field(
-        default=None,
-        description="Model evaluator; uses LLM_MODEL when unset",
-    )
     EVALUATION_DOCUMENT_MANIFEST: str = Field(
         default="config/evaluation_documents.yaml"
     )
-    EVALUATION_PAGE_WINDOW: int = Field(default=3, ge=1, le=10)
-    EVALUATION_CANDIDATE_WINDOWS_PER_CASE: int = Field(default=8, ge=3, le=30)
-    EVALUATION_CONTEXT_TURNS: int = Field(default=3, ge=0, le=10)
     EVALUATION_AGENT_ENABLED: bool = Field(default=False)
     ENABLE_RESEARCH_REVIEW: bool = Field(default=False)
 
@@ -103,10 +91,6 @@ class Settings(BaseSettings):
     # Hugging Face (Optional)
     hf_token: Optional[str] = Field(default=None, description="Hugging Face token for private models")
 
-    # Logging Configuration
-    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(default="INFO")
-    log_file: Optional[str] = Field(default=None, description="Log file path (optional)")
-
     # Telegram Bot Configuration
     TELEGRAM_BOT_TOKEN: str = Field(..., description="Telegram bot token")
     TELEGRAM_WEBHOOK_URL: str = Field(default="", description="Webhook URL for production")
@@ -115,15 +99,8 @@ class Settings(BaseSettings):
     
     # Rate Limiting
     RATE_LIMIT_REQUESTS: int = Field(default=100, ge=1, le=100, description="Requests per day per user")
-    RATE_LIMIT_WINDOW: int = Field(default=86400, ge=3600, le=604800, description="Rate limit window in seconds")
     TIMEZONE: str = Field(default="Asia/Makassar", description="Zona waktu aplikasi untuk kuota & tanggal (default: Asia/Makassar / WITA)")
     
-    # Proxy Configuration
-    TRUSTED_PROXIES: list[str] = Field(
-        default=["127.0.0.1", "::1"],
-        description="List of trusted proxy IP addresses that can send X-Forwarded-For headers"
-    )
-
     # Authentication Configuration
     JWT_SECRET_KEY: str = Field(default="super-secret-key-change-in-production", description="Secret key for JWT generation")
     JWT_ALGORITHM: str = Field(default="HS256", description="Algorithm for JWT generation")
@@ -263,11 +240,6 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         """Check if running in production"""
         return self.ENVIRONMENT == "production"
-
-    def is_development(self) -> bool:
-        """Check if running in development"""
-        return self.ENVIRONMENT == "development"
-
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
