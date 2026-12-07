@@ -153,16 +153,44 @@ def test_more_than_three_clauses_are_capped_without_dropping_content():
     assert "kapan ujiannya" in plan.search_queries[-1]
 
 
-def test_shared_exam_terms_do_not_invent_a_skripsi_domain():
+def test_named_ta_stages_search_both_guides_without_selecting_a_route():
     plan = build_query_plan(
         "Apa syarat seminar hasil dan bagaimana proses pendadaran?",
         ConversationMemory(),
     )
 
     assert plan.search_queries == (
-        "Apa syarat seminar hasil",
-        "bagaimana proses pendadaran",
+        "Apa syarat seminar hasil dan bagaimana proses pendadaran terkait Skripsi",
+        "Apa syarat seminar hasil dan bagaimana proses pendadaran terkait Tugas Akhir Non Skripsi",
     )
+    assert plan.clarification is None
+    assert plan.ta_guide_unselected
+
+
+def test_ta_abbreviations_override_an_unrelated_previous_kkp_topic():
+    memory = ConversationMemory()
+    memory.add_user_turn("Apa syarat KKP?")
+    memory.add_assistant_turn("Informasi KKP.")
+    rewrite = Mock()
+    for word, full in (
+        ("sempro", "seminar proposal"),
+        ("semhasnya", "seminar hasil"),
+        ("PDD-nya", "pendadaran"),
+    ):
+        plan = build_query_plan(f"Apa saja berkas {word}?", memory, rewrite)
+        assert full in plan.normalized_query
+        assert plan.ta_guide_unselected
+        assert all("KKP" not in query for query in plan.search_queries)
+    rewrite.assert_not_called()
+
+
+def test_explicit_ta_route_does_not_prompt_for_route():
+    plan = build_query_plan("Apa berkas pdd non skripsi?", ConversationMemory())
+
+    assert "pendadaran" in plan.normalized_query
+    assert plan.search_queries == (plan.normalized_query,)
+    assert not plan.ta_guide_unselected
+    assert plan.clarification is None
 
 
 def test_non_skripsi_track_is_carried_to_following_clause():

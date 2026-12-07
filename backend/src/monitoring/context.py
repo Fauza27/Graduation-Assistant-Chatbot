@@ -28,6 +28,14 @@ Di dalam fungsi manapun yang dipanggil selama request:
     ... kode yang mau diukur ...
     end_stage()
 
+Kenapa ContextVar?
+    Collector disimpan di variabel `_current` bertipe ContextVar. Variabel ini
+    terlihat global (bisa diambil dengan get_current() dari file mana saja),
+    tetapi isinya TERPISAH untuk setiap request. Jadi dua mahasiswa yang
+    bertanya bersamaan punya buku catatan masing-masing dan tidak tercampur.
+    asyncio.to_thread (run_with_deadline) menyalin konteks ini ke thread pekerja
+    secara otomatis, sehingga collector tetap ditemukan di sana.
+
 WAJIB: modul ini tidak boleh PERNAH melempar exception ke pemanggilnya.
 Kegagalan mencatat metrics TIDAK BOLEH mengganggu alur chat utama.
 

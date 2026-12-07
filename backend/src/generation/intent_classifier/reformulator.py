@@ -56,9 +56,10 @@ def normalize_query(query: str) -> str:
     for abbreviation, full_form in (
         ("sempro", "seminar proposal"),
         ("semhas", "seminar hasil"),
-        ("nonton", "menghadiri"),
+        ("pdd", "pendadaran"),
     ):
-        query = re.sub(rf"\b{abbreviation}\b", full_form, query, flags=re.IGNORECASE)
+        query = re.sub(rf"\b{abbreviation}(?:-?nya)?\b", full_form, query, flags=re.IGNORECASE)
+    query = re.sub(r"\bnonton\b", "menghadiri", query, flags=re.IGNORECASE)
 
     # Bare "praktik" is intentionally not treated as KKP. It also appears in
     # unrelated phrases such as "praktik plagiarisme" and "praktik bisnis".

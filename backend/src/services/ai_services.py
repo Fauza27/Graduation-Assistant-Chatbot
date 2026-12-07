@@ -1,5 +1,14 @@
 """
-AI Services Layer: Orchestrates memory, query rewrite, retrieval, and RAG generation.
+Lapisan layanan AI: "kepala dapur" chatbot.
+
+Fungsi utama di file ini adalah chat(). Fungsi itu tidak mencari dokumen
+atau memanggil LLM sendiri; ia mengatur urutan kerja modul lain:
+    memory -> query planner -> retrieval (pipeline.py) -> generation (chain.py)
+    -> simpan percakapan -> simpan metrik.
+
+Urutan baca yang disarankan: chat() -> _prepare_query_plan_and_memory()
+-> _answer_from_plan() -> _get_retrieval_documents() -> _generate_answer()
+-> _persist_conversation() -> _compact_memory_if_needed().
 """
 
 from __future__ import annotations
@@ -29,7 +38,12 @@ from src.monitoring.errors import (
 from src.monitoring.pipeline_snapshot import capture_pipeline_snapshot
 from src.monitoring.writer import persist_metrics
 from src.services.retrieval_cache import RevisionedRetrievalCache
-from src.retrieval.query_planner import QueryPlan, build_query_plan
+from src.retrieval.query_planner import TA_GUIDE_FOLLOW_UP, QueryPlan, build_query_plan
+from src.retrieval.source_utils import (
+    detect_panduan_type,
+    pdf_page_indices,
+    printed_page_labels,
+)
 from src.services.session_strategy import SessionStore, create_session_store, SessionAccessError
 from src.security.content_safety import text_for_log
 from src.monitoring.tracing import trace_span
@@ -175,6 +189,7 @@ def _prepare_query_plan_and_memory(
             "rewrite_method": plan.rewrite_method.value,
             "complexity": plan.complexity.value,
             "is_decomposed": plan.is_decomposed,
+            "ta_guide_unselected": plan.ta_guide_unselected,
         },
         pipeline_snapshot=capture_pipeline_snapshot(settings),
     )
@@ -276,6 +291,7 @@ def _generate_answer(
     retrieval_docs: list[dict],
     memory: ConversationMemory,
     session_id: str,
+    ta_guide_unselected: bool = False,
 ) -> dict[str, Any]:
     """Generate answer from LLM with retrieved context and conversation history."""
     start_stage("generation")
@@ -288,6 +304,7 @@ def _generate_answer(
                 context_documents=retrieval_docs,
                 conversation_history=memory.get_history_for_llm(),
                 conversation_summary=memory.summary,
+                ta_guide_unselected=ta_guide_unselected,
             )
     except Exception as exc:
         raise OpenAIServiceError("Layanan pembuat jawaban tidak tersedia") from exc
@@ -384,7 +401,8 @@ def _build_sources(documents: list[dict]) -> list[dict[str, Any]]:
                 "cross_encoder_score", document.get("relevance_score", document.get("best_child_score", 0.0))
             ),
             "score_source": document.get("score_source", "cross_encoder"),
-            "pages": document.get("pages", document.get("matched_pages", [])),
+            "pages": printed_page_labels(document),
+            "pdf_pages": pdf_page_indices(printed_page_labels(document)),
         }
         for document in documents[:3]
     ]
@@ -408,6 +426,85 @@ def _persist_error_metrics(collector: Any, exc: Exception) -> None:
 # Main chat orchestrator
 # ============================================================================
 
+def _prepare_collector(
+    query: str,
+    session_id: str,
+    username: str,
+    channel: str,
+    mahasiswa_id: Optional[str],
+) -> Any:
+    """Ambil buku catatan monitoring request ini, atau buat baru jika belum ada.
+
+    Dari website, collector sudah dibuat di chat_endpoint. Dari Telegram/CLI,
+    collector dibuat di sini.
+    """
+    collector = get_current()
+    if collector is None:
+        return new_collector(
+            session_id=session_id,
+            channel=channel,
+            mahasiswa_id=mahasiswa_id,
+            question=query.strip(),
+            username=username,
+        )
+
+    collector.session_id = session_id
+    collector.mahasiswa_id = mahasiswa_id
+    collector.channel = channel
+    collector.question = collector.question or query.strip()
+    collector.username = username
+    return collector
+
+
+def _answer_from_plan(
+    question: str,
+    query_plan: QueryPlan,
+    memory: ConversationMemory,
+    session_id: str,
+    collector: Any,
+) -> tuple[list[dict], str, list[dict]]:
+    """Hasilkan (dokumen, jawaban, sumber) berdasarkan QueryPlan.
+
+    - Pertanyaan ambigu (plan.clarification terisi): langsung tanya balik,
+      tanpa mencari dokumen.
+    - Tahap TA tanpa jalur (plan.ta_guide_unselected): hanya pakai dokumen
+      panduan Skripsi/Non-Skripsi, lalu tambahkan pertanyaan lanjutan
+      "Skripsi atau Non-Skripsi?" di akhir jawaban.
+    - Selain itu: cari dokumen lalu buat jawaban dengan LLM.
+    """
+    if query_plan.clarification:
+        set_field(num_docs_retrieved=0, num_docs_after_rerank=0)
+        return [], query_plan.clarification, []
+
+    retrieval_docs = _get_retrieval_documents(plan=query_plan, collector=collector)
+
+    if query_plan.ta_guide_unselected:
+        retrieval_docs = [
+            document for document in retrieval_docs
+            if detect_panduan_type(document) in {"SKRIPSI", "NON_SKRIPSI"}
+        ]
+
+    if query_plan.ta_guide_unselected and not retrieval_docs:
+        answer = "Saya belum menemukan informasi tentang hal itu dalam konteks panduan yang tersedia."
+        sources_list: list[dict] = []
+    else:
+        generated = _generate_answer(
+            question=question,
+            resolved_question=query_plan.resolved_query,
+            retrieval_docs=retrieval_docs,
+            memory=memory,
+            session_id=session_id,
+            ta_guide_unselected=query_plan.ta_guide_unselected,
+        )
+        answer = generated["answer"]
+        sources_list = generated["sources"]
+
+    if query_plan.ta_guide_unselected and not answer.rstrip().endswith(TA_GUIDE_FOLLOW_UP):
+        answer = f"{answer.rstrip()}\n\n{TA_GUIDE_FOLLOW_UP}"
+
+    return retrieval_docs, answer, sources_list
+
+
 def chat(
     query: str,
     session_id: str,
@@ -416,7 +513,14 @@ def chat(
     mahasiswa_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Main chat entrypoint implementing Retrieval-First Architecture.
+    Pintu utama chatbot (dipakai website, Telegram, dan CLI).
+
+    Alur (retrieval-first):
+        1. Muat memory sesi, lalu ubah pertanyaan menjadi QueryPlan.
+        2. Jika ambigu -> jawab dengan pertanyaan balik.
+           Jika jelas  -> cari dokumen, lalu buat jawaban dengan LLM.
+        3. Simpan percakapan ke memory dan database.
+        4. Simpan metrik monitoring, lalu kembalikan hasil.
     """
     if not query or not query.strip():
         return {
@@ -432,58 +536,40 @@ def chat(
             "error": "missing_session_id",
         }
 
-    collector = get_current()
-    if collector is None:
-        collector = new_collector(
-            session_id=session_id,
-            channel=channel,
-            mahasiswa_id=mahasiswa_id,
-            question=query.strip(),
-            username=username,
-        )
-    else:
-        collector.session_id = session_id
-        collector.mahasiswa_id = mahasiswa_id
-        collector.channel = channel
-        collector.question = collector.question or query.strip()
-        collector.username = username
+    collector = _prepare_collector(
+        query=query,
+        session_id=session_id,
+        username=username,
+        channel=channel,
+        mahasiswa_id=mahasiswa_id,
+    )
 
     t_start = time.time()
     question = query.strip()
     logger.info("[session={}] Question: {}", session_id, text_for_log(question))
 
     try:
-        # 1 & 2. Query resolution & memory lifecycle preparation
+        # Langkah 1: muat memory sesi + susun rencana pertanyaan (QueryPlan)
         query_plan, memory = _prepare_query_plan_and_memory(
             question=question,
             session_id=session_id,
             mahasiswa_id=mahasiswa_id,
         )
 
-        if query_plan.clarification:
-            retrieval_docs = []
-            answer = query_plan.clarification
-            sources_list = []
-            set_field(num_docs_retrieved=0, num_docs_after_rerank=0)
-        else:
-            retrieval_docs = _get_retrieval_documents(
-                plan=query_plan,
-                collector=collector,
-            )
-            generated = _generate_answer(
-                question=question,
-                resolved_question=query_plan.resolved_query,
-                retrieval_docs=retrieval_docs,
-                memory=memory,
-                session_id=session_id,
-            )
-            answer = generated["answer"]
-            sources_list = generated["sources"]
+        # Langkah 2: tanya balik, atau cari dokumen lalu buat jawaban
+        retrieval_docs, answer, sources_list = _answer_from_plan(
+            question=question,
+            query_plan=query_plan,
+            memory=memory,
+            session_id=session_id,
+            collector=collector,
+        )
 
+        # Jawaban terlambat (request sudah timeout) tidak boleh disimpan
         if collector._response_abandoned.is_set():
             raise RequestDeadlineExceeded("Respons terlambat setelah permintaan berakhir")
 
-        # 5 & 6. Persist conversation state & interaction log
+        # Langkah 3: simpan percakapan ke memory, database, dan chat_logs
         _persist_conversation(
             session_id=session_id,
             memory=memory,

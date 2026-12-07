@@ -45,8 +45,6 @@ def sanitize_input(text: str, max_length: int = 1000) -> str:
     if not isinstance(text, str):
         return ""
 
-    # Fast-path: karakter printable ASCII (32-126) dan whitespace standar (\t, \n, \r)
-    # dijamin aman tanpa perlu lookup unicodedata.category.
     cleaned_chars = [
         ch for ch in text
         if (32 <= ord(ch) <= 126 or ch in "\t\n\r")
@@ -202,13 +200,41 @@ def _record_endpoint_error(
     persist_metrics(collector)
 
 
+def _identify_user(body: ChatRequest, request: Request) -> tuple[str, str]:
+    """Tentukan pengirim berdasarkan channel.
+
+    - website  -> wajib token JWT mahasiswa (lihat _authenticate_website_user).
+    - telegram -> ditolak di sini; pesan Telegram harus lewat webhook.
+    - lainnya  -> ditolak (400).
+    """
+    if body.channel == "telegram":
+        raise HTTPException(
+            status_code=403,
+            detail="Akses chat Telegram murni diproses melalui Webhook internal."
+        )
+    if body.channel == "website":
+        return _authenticate_website_user(request)
+    raise HTTPException(status_code=400, detail="Channel tidak dikenali")
+
+
 @router.post(
     "/chat",
     response_model=ChatResponse,
     summary="Chat with AI Chatbot",
-    description="Kirim pertanyaan ke chatbot RAG PI, KKP, Skripsi, dan Non-Skripsi",
+    description="Kirim pertanyaan ke chatbot RAG PI, KKP, dan TA",
 )
 async def chat_endpoint(body: ChatRequest, request: Request):
+    """Endpoint POST /api/ai/chat ("pelayan di meja depan").
+
+    Langkah:
+        1. Buat collector monitoring untuk request ini.
+        2. Cek channel + login (JWT) -> dapat mahasiswa_id dan username.
+        3. Jalankan process_chat() di thread terpisah dengan batas waktu:
+           cek kuota harian, lalu panggil chat() di ai_services.py.
+        4. Bungkus hasil menjadi ChatResponse.
+        5. Error diubah menjadi kode HTTP: 403, 503, 504, atau 500.
+    """
+    # Langkah 1: buku catatan monitoring untuk request ini
     collector = new_collector(session_id=body.session_id, channel=body.channel, question=body.query)
     request_id = getattr(request.state, "request_id", None)
     if isinstance(request_id, str) and request_id:
@@ -216,25 +242,15 @@ async def chat_endpoint(body: ChatRequest, request: Request):
     collector.trace_id = current_trace_id()
     start_stage("validation")
     try:
-        mahasiswa_id: str | None = None
-        username = "Unknown User"
-
-        if body.channel == "telegram":
-            raise HTTPException(
-                status_code=403,
-                detail="Akses chat Telegram murni diproses melalui Webhook internal."
-            )
-        elif body.channel == "website":
-            mahasiswa_id, username = _authenticate_website_user(request)
-        else:
-            raise HTTPException(status_code=400, detail="Channel tidak dikenali")
-
+        # Langkah 2: siapa yang bertanya?
+        mahasiswa_id, username = _identify_user(body, request)
         collector.mahasiswa_id = mahasiswa_id
         collector.username = username
         end_stage()  # menutup "validation" — kuota & chat_service TIDAK dihitung sebagai validation
 
-        # TAHAP 2-3: Kapasitas diperoleh sebelum kuota dikonsumsi agar request
-        # yang ditolak karena worker penuh tidak mengurangi kuota harian.
+        # Langkah 3: pekerjaan yang dijalankan di thread terpisah (run_with_deadline).
+        # Kuota dicek DI DALAM pekerjaan ini, supaya request yang ditolak karena
+        # server penuh tidak ikut mengurangi kuota harian.
         def process_chat():
             if mahasiswa_id:
                 _enforce_daily_quota(body, mahasiswa_id)
@@ -253,6 +269,7 @@ async def chat_endpoint(body: ChatRequest, request: Request):
         ):
             result = await run_with_deadline(process_chat)
 
+        # Langkah 4: bungkus hasil menjadi response JSON
         return ChatResponse(
             request_id=collector.request_id,
             answer=result["answer"],
@@ -264,6 +281,7 @@ async def chat_endpoint(body: ChatRequest, request: Request):
             reasoning=result.get("reasoning"),
             error=result.get("error"),
         )
+    # Langkah 5: ubah setiap jenis error menjadi kode HTTP yang sesuai
     except SessionAccessError as exc:
         # Handler global menerjemahkan error kepemilikan sesi menjadi HTTP 403.
         _record_endpoint_error(collector, exc, default_status_code=403)

@@ -305,7 +305,7 @@ def run_interactive(debug: bool = False) -> None:
     from src.services.ai_services import chat
  
     print("\n" + SEPARATOR)
-    print("Chatbot Panduan KKP/PI")
+    print("Chatbot Panduan KKP/PI/TA")
     print("STMIK Widya Cipta Dharma")
     print(SEPARATOR)
     print("Ketik pertanyaan Anda, atau 'quit' untuk keluar.\n")
@@ -358,7 +358,7 @@ def run_server(settings) -> None:
 def build_arg_parser() -> argparse.ArgumentParser:
     """Buat parser argumen CLI."""
     parser = argparse.ArgumentParser(
-        description="RAG Chatbot - Panduan KKP/PI",
+        description="RAG Chatbot - Panduan PI, KKP, TA",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Contoh penggunaan:

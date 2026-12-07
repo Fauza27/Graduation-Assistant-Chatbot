@@ -167,6 +167,63 @@ class TestAIServices:
         assert "berapa hari batas untuk seminar" in resolved
         assert "KKP" in resolved
 
+    @patch("src.services.ai_services.get_rag_generator")
+    @patch("src.retrieval.pipeline.run_retrieval")
+    def test_semhas_answers_with_ta_sources_before_asking_and_resumes_question(
+        self, mock_run_retrieval, mock_get_rag_generator
+    ):
+        from src.retrieval.query_planner import TA_GUIDE_FOLLOW_UP
+
+        session_id = "test_session_semhas_answer_first"
+        docs = [
+            {"title": "Panduan KKP", "domain": "KKP"},
+            {"title": "Panduan Skripsi", "domain": "SKRIPSI"},
+            {"title": "Panduan Non-Skripsi", "domain": "NON_SKRIPSI"},
+        ]
+        mock_run_retrieval.return_value = RetrievalResult(docs, is_empty=False)
+        generate = mock_get_rag_generator.return_value.generate
+        generate.return_value = {
+            "answer": "Sumber: Buku Panduan Skripsi. Ketentuan video tercantum pada panduan.",
+            "sources": [docs[1]],
+        }
+
+        first = chat("Apa aturan video semhas?", session_id, username="testuser")
+
+        assert first["answer"].startswith("Sumber: Buku Panduan Skripsi.")
+        assert first["answer"].endswith(TA_GUIDE_FOLLOW_UP)
+        assert first["sources"][0]["domain"] == "SKRIPSI"
+        assert generate.call_args.kwargs["context_documents"] == docs[1:]
+        assert generate.call_args.kwargs["ta_guide_unselected"]
+
+        mock_run_retrieval.return_value = RetrievalResult([docs[2]], is_empty=False)
+        generate.return_value = {
+            "answer": "Sumber: Buku Panduan Non-Skripsi. Ketentuan video tercantum pada panduan.",
+            "sources": [docs[2]],
+        }
+        second = chat("Non-Skripsi", session_id, username="testuser")
+
+        assert TA_GUIDE_FOLLOW_UP not in second["answer"]
+        assert second["sources"][0]["domain"] == "NON_SKRIPSI"
+        assert not generate.call_args.kwargs["ta_guide_unselected"]
+        assert "aturan video seminar hasil" in mock_run_retrieval.call_args.kwargs["query"]
+        assert mock_run_retrieval.call_args.kwargs["query"].endswith("Tugas Akhir Non Skripsi?")
+
+    @patch("src.services.ai_services.get_rag_generator")
+    @patch("src.retrieval.pipeline.run_retrieval")
+    def test_pdd_without_ta_evidence_does_not_generate_using_kkp(
+        self, mock_run_retrieval, mock_get_rag_generator
+    ):
+        mock_run_retrieval.return_value = RetrievalResult(
+            [{"title": "Panduan KKP", "domain": "KKP"}], is_empty=False
+        )
+
+        result = chat("Kapan jadwal pdd?", "test_session_pdd_no_evidence", username="testuser")
+
+        assert result["answer"].startswith("Saya belum menemukan informasi")
+        assert result["answer"].endswith("TA Skripsi atau TA Non-Skripsi?")
+        assert not result["sources"]
+        mock_get_rag_generator.assert_not_called()
+
 
 if __name__ == "__main__":
     pytest.main([__file__])

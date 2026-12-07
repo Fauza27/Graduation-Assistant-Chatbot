@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Literal, Mapping
+import re
+from typing import Any, Literal, Mapping
 
 
 PanduanType = Literal[
@@ -105,3 +106,42 @@ def detect_panduan_type(
         return "PI"
 
     return "PI"
+
+
+# Keempat buku panduan memiliki sembilan halaman awal sebelum BAB I.
+# Halaman tercetak 1 berada pada halaman PDF 10 (diperiksa pada keempat PDF).
+PRINTED_TO_PDF_OFFSET = 9
+_PAGE_RANGE = re.compile(r"^\s*(\d+)\s*(?:[-\u2013]\s*(\d+))?\s*$")
+
+
+def printed_page_labels(meta: Mapping | None) -> list[str]:
+    """Return printed page labels stored with a chunk, matched pages first."""
+    if not meta:
+        return []
+    pages: Any = meta.get("matched_pages") or meta.get("pages") or []
+    if isinstance(pages, (str, int)):
+        pages = [pages]
+    labels: list[str] = []
+    for page in pages:
+        label = str(page).strip()
+        if label and label not in labels:
+            labels.append(label)
+    return labels
+
+
+def pdf_page_indices(labels: list[str]) -> list[int]:
+    """Convert numeric printed labels (e.g. "7" or "17-19") to PDF page indices."""
+    indices: list[int] = []
+    for label in labels:
+        match = _PAGE_RANGE.match(label)
+        if not match:
+            continue
+        index = int(match.group(1)) + PRINTED_TO_PDF_OFFSET
+        if index not in indices:
+            indices.append(index)
+    return indices
+
+
+def format_printed_pages(labels: list[str]) -> str:
+    """Format printed page labels for prompts and citation cards."""
+    return ", ".join(label.replace("-", "\u2013") for label in labels)

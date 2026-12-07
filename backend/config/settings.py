@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     )
 
     # Application Info
-    APP_NAME: str = "Chatbot KKP/PI Assistant"
+    APP_NAME: str = "Chatbot PI-KKP-TA Assistant"
     VERSION: str = "1.0.0"
     ENVIRONMENT: Literal["development", "staging", "production"] = "development"
     DEBUG: bool = Field(default=False, description="Enable debug mode")

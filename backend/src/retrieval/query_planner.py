@@ -70,6 +70,12 @@ _EXAM_PROCEDURE = re.compile(
 _EXAM_CLARIFICATION = (
     "Apakah yang Anda maksud PI, KKP, TA Skripsi, atau TA Non-Skripsi?"
 )
+_TA_STAGE = re.compile(
+    r"\b(?:seminar\s+(?:proposal|hasil)|pendadaran)(?:-?nya)?\b",
+    re.IGNORECASE,
+)
+_TA_GUIDES = ("Skripsi", "Tugas Akhir Non Skripsi")
+TA_GUIDE_FOLLOW_UP = "Apakah yang Anda maksud TA Skripsi atau TA Non-Skripsi?"
 
 _DOMAIN_TERMS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
@@ -122,6 +128,7 @@ class QueryPlan:
     complexity: QueryComplexity = QueryComplexity.SIMPLE
     is_decomposed: bool = False
     clarification: str | None = None
+    ta_guide_unselected: bool = False
 
     @property
     def cache_key(self) -> str:
@@ -143,6 +150,21 @@ def build_query_plan(
     clarified_query = _resume_after_clarification(normalized_query, memory)
     if clarified_query:
         resolved_query, rewrite_method = clarified_query, RewriteMethod.RULE
+    elif _TA_STAGE.search(normalized_query) and not explicit_domains(normalized_query):
+        # A named TA stage takes precedence over an earlier PI/KKP topic.
+        # Search both guides before asking the user to choose a route.
+        topic = normalized_query.rstrip(" ?.!").rstrip()
+        return QueryPlan(
+            original_query=original_query,
+            normalized_query=normalized_query,
+            resolved_query=normalized_query,
+            search_queries=tuple(f"{topic} terkait {guide}" for guide in _TA_GUIDES),
+            rerank_query=f"{topic} terkait {' dan '.join(_TA_GUIDES)}",
+            rewrite_method=RewriteMethod.RULE,
+            complexity=QueryComplexity.COMPLEX,
+            is_decomposed=True,
+            ta_guide_unselected=True,
+        )
     elif needs_rewrite(normalized_query) and memory.has_prior_context:
         resolved_query, rewrite_method = rewrite(normalized_query, memory)
 
@@ -174,7 +196,9 @@ def build_query_plan(
 
 def _resume_after_clarification(query: str, memory: ConversationMemory) -> str | None:
     """Restore the pending question when the user supplies just the guide."""
-    if memory.get_last_answer() != _EXAM_CLARIFICATION:
+    answer = (memory.get_last_answer() or "").strip()
+    after_ta_answer = answer.endswith(TA_GUIDE_FOLLOW_UP)
+    if answer != _EXAM_CLARIFICATION and not after_ta_answer:
         return None
 
     domains = explicit_domains(query)
@@ -182,6 +206,8 @@ def _resume_after_clarification(query: str, memory: ConversationMemory) -> str |
         return None
 
     domain = domains[0]
+    if after_ta_answer and domain not in _TA_GUIDES:
+        return None
     reply = query.strip(" ?.!")
     if not re.fullmatch(
         rf"(?:(?:yang|untuk|maksud saya|jalur|ujian|seminar)\s+)*"

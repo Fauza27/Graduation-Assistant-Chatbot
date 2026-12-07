@@ -1,14 +1,13 @@
-"""Single source of truth for the RAG retrieval pipeline.
+"""Pipeline retrieval: satu-satunya tempat alur pencarian dokumen RAG.
 
-Pipeline:
-    self-query → hybrid search → parent fetching → optional reranking
+Alur:
+    self-query -> hybrid search -> ambil parent -> saring domain -> rerank (opsional)
 
-Features:
-    - Candidate limiting
-    - Optional, adaptive reranking
-    - Zero-document short-circuit
-    - Structured fallback on retrieval errors
-    - Retrieval metrics and profiling
+Fungsi utama: run_retrieval(). Setiap tahap punya fungsi pembantu sendiri
+(_parse_planned_queries, _run_hybrid_searches, _assemble_parent_documents,
+_finish_without_reranking, _finish_with_reranking) supaya mudah dibaca.
+Semua fungsi lain di bawahnya adalah pembantu kecil (penggabungan RRF,
+penyaringan domain, pencatatan metrik monitoring).
 """
 
 from __future__ import annotations
@@ -63,39 +62,82 @@ def run_retrieval(
     search_queries: tuple[str, ...] | list[str] | None = None,
 ) -> RetrievalResult:
     """
-    Run the complete retrieval pipeline for one query.
+    Jalankan seluruh pipeline retrieval untuk satu pertanyaan.
+
+    Urutan tahap (setiap tahap punya fungsi pembantu sendiri di bawah):
+        1. _parse_planned_queries()   -> self-query: tarik filter panduan/bab
+        2. _run_hybrid_searches()     -> hybrid search (FTS + vektor) per query
+        3. _assemble_parent_documents() -> ganti child dengan parent-nya
+        4. _filter_candidate_domains() -> saring domain, batasi kandidat
+        5. _rerank_candidates()       -> cross-encoder (hanya jika aktif)
 
     Args:
-        query:
-            Semantic retrieval query. Normally this is the reformulated
-            query when conversation context requires it.
-
-        rerank_query:
-            Query used by the cross-encoder reranker. Defaults to `query`.
-            Usually the resolved question is preferable so conversational
-            referents are available to the reranker.
-
-        search_queries:
-            Query variants from QueryPlan. Multi-query execution is handled
-            by this pipeline; the first query remains the primary fallback.
+        query: Pertanyaan yang sudah diselesaikan rujukannya.
+        rerank_query: Query untuk reranker. Default sama dengan `query`.
+        search_queries: Variasi query dari QueryPlan (bisa lebih dari satu
+            jika pertanyaan dipecah). Query pertama menjadi cadangan utama.
     """
-
-    from src.retrieval.self_query import (
-        ParsedQuery,
-        extract_query_components,
-    )
-    from src.retrieval.source_utils import detect_panduan_type
-    from src.services.ai_services import _get_hybrid_searcher, _get_parent_child_fetcher
-
     settings = get_settings()
     rerank_query = rerank_query or query
     planned_queries = _normalize_search_queries(query, search_queries)
-    query = planned_queries[0]
     pipeline_start = time.time()
 
-    # ------------------------------------------------------------------
-    # Stage 1: Self-query parsing
-    # ------------------------------------------------------------------
+    # Tahap 1: self-query
+    parsed_queries, parse_time = _parse_planned_queries(planned_queries)
+
+    # Tahap 2: hybrid search
+    search_results, search_time = _run_hybrid_searches(parsed_queries)
+    if not search_results:
+        logger.info("Zero documents found in Hybrid Search. Short-circuiting.")
+        _record_empty_retrieval_metrics()
+        return RetrievalResult(parent_documents=[], is_empty=True)
+
+    # Tahap 3: ambil parent dari child
+    parent_results, fetch_time = _assemble_parent_documents(search_results)
+    if not parent_results:
+        logger.info("Zero parent documents fetched. Short-circuiting.")
+        _record_empty_retrieval_metrics()
+        return RetrievalResult(parent_documents=[], is_empty=True)
+
+    # Tahap 4: saring domain lalu batasi jumlah kandidat
+    candidate_parents = _filter_candidate_domains(
+        parent_results, rerank_query,
+    )[: settings.max_parent_for_rerank]
+    set_field(parent_candidates=_serialize_parent_candidates(parent_results))
+    logger.debug(
+        "Parent candidates: {} → {}",
+        len(parent_results),
+        len(candidate_parents),
+    )
+
+    timings = {
+        "pipeline_start": pipeline_start,
+        "parse_time": parse_time,
+        "search_time": search_time,
+        "fetch_time": fetch_time,
+    }
+
+    # Tahap 5a: reranker mati atau kandidat sedikit -> pakai urutan hybrid
+    if not settings.reranker_enabled or len(candidate_parents) <= settings.min_parent_for_rerank:
+        return _finish_without_reranking(candidate_parents, settings, timings)
+
+    # Tahap 5b: nilai ulang kandidat dengan cross-encoder
+    return _finish_with_reranking(candidate_parents, rerank_query, settings, timings)
+
+
+# ============================================================================
+# Tahap-tahap run_retrieval()
+# ============================================================================
+
+
+def _parse_planned_queries(planned_queries: list[str]) -> tuple[list, float]:
+    """Tahap 1 (self-query): ubah setiap query menjadi ParsedQuery berisi filter.
+
+    Jika satu query gagal di-parse, query itu tetap dipakai tanpa filter,
+    supaya pencarian tetap berjalan.
+    """
+    from src.retrieval.self_query import ParsedQuery, extract_query_components
+    from src.retrieval.source_utils import detect_panduan_type
 
     start_stage("self_query")
     started_at = time.time()
@@ -118,10 +160,7 @@ def run_retrieval(
     parse_time = time.time() - started_at
     end_stage()
 
-    _record_detected_domains(
-        parsed_queries,
-        detect_panduan_type,
-    )
+    _record_detected_domains(parsed_queries, detect_panduan_type)
     set_field(
         self_query_results=[
             {
@@ -135,10 +174,17 @@ def run_retrieval(
             for parsed in parsed_queries
         ]
     )
+    return parsed_queries, parse_time
 
-    # ------------------------------------------------------------------
-    # Stage 2: Hybrid search
-    # ------------------------------------------------------------------
+
+def _run_hybrid_searches(parsed_queries: list) -> tuple[list["HybridSearchResult"], float]:
+    """Tahap 2 (hybrid search): cari child chunk untuk setiap query, lalu gabungkan.
+
+    - Satu query gagal masih boleh; semua query gagal -> RetrievalError.
+    - Hasil beberapa query digabung dengan RRF (_merge_search_results),
+      lalu child yang isinya kembar dibuang.
+    """
+    from src.services.ai_services import _get_hybrid_searcher
 
     started_at = time.time()
 
@@ -180,22 +226,12 @@ def run_retrieval(
             search_results, matched_queries=matched_queries
         ),
     )
+    return search_results, time.time() - started_at
 
-    search_time = time.time() - started_at
 
-    if not search_results:
-        logger.info("Zero documents found in Hybrid Search. " "Short-circuiting.")
-
-        _record_empty_retrieval_metrics()
-
-        return RetrievalResult(
-            parent_documents=[],
-            is_empty=True,
-        )
-
-    # ------------------------------------------------------------------
-    # Stage 3: Parent document assembly
-    # ------------------------------------------------------------------
+def _assemble_parent_documents(search_results: list["HybridSearchResult"]) -> tuple[list[dict], float]:
+    """Tahap 3 (parent assembly): ambil parent chunk dari child yang ditemukan."""
+    from src.services.ai_services import _get_parent_child_fetcher
 
     start_stage("parent_assembly")
     started_at = time.time()
@@ -203,155 +239,72 @@ def run_retrieval(
     try:
         parent_results = _get_parent_child_fetcher().fetch_parents(search_results)
     except Exception as exc:
-        logger.error(
-            "Error in ParentChildFetcher.fetch_parents: {}",
-            exc,
-        )
+        logger.error("Error in ParentChildFetcher.fetch_parents: {}", exc)
         raise RetrievalError("Gagal mengambil parent documents") from exc
 
     fetch_time = time.time() - started_at
     end_stage()
+    return parent_results, fetch_time
 
-    if not parent_results:
-        logger.info("Zero parent documents fetched. " "Short-circuiting.")
 
-        _record_empty_retrieval_metrics()
-
-        return RetrievalResult(
-            parent_documents=[],
-            is_empty=True,
-        )
-
-    # ------------------------------------------------------------------
-    # Stage 4: Limit candidates before reranking
-    # ------------------------------------------------------------------
-
-    candidate_parents = _filter_candidate_domains(
-        parent_results, rerank_query,
-    )[: settings.max_parent_for_rerank]
-    set_field(parent_candidates=_serialize_parent_candidates(parent_results))
-
-    logger.debug(
-        "Parent candidates: {} → {}",
-        len(parent_results),
-        len(candidate_parents),
+def _finish_without_reranking(candidate_parents: list[dict], settings, timings: dict) -> RetrievalResult:
+    """Tahap 5a: lewati reranker, ambil `rerank_top_n` teratas dari urutan hybrid."""
+    final_results = _skip_reranking(
+        candidate_parents,
+        settings.rerank_top_n,
+        disabled=not settings.reranker_enabled,
     )
+    reason = "Reranker Disabled" if not settings.reranker_enabled else "Reranking Skipped"
 
-    # ------------------------------------------------------------------
-    # Stage 5: Adaptive reranking
-    # ------------------------------------------------------------------
+    _log_pipeline_summary(
+        **timings,
+        rerank_time=0.0,
+        candidate_count=len(candidate_parents),
+        final_results=final_results,
+        reason=reason,
+    )
+    _record_final_retrieval_metrics(
+        final_results,
+        all_scored_candidates=candidate_parents,
+    )
+    set_field(reranked_candidates=_serialize_parent_candidates(final_results))
 
-    if not settings.reranker_enabled or len(candidate_parents) <= settings.min_parent_for_rerank:
-        final_results = _skip_reranking(
-            candidate_parents,
-            settings.rerank_top_n,
-            disabled=not settings.reranker_enabled,
-        )
+    return RetrievalResult(parent_documents=final_results, is_empty=not final_results)
 
-        rerank_time = 0.0
-        reason = "Reranker Disabled" if not settings.reranker_enabled else "Reranking Skipped"
 
-        _log_pipeline_summary(
-            pipeline_start=pipeline_start,
-            parse_time=parse_time,
-            search_time=search_time,
-            fetch_time=fetch_time,
-            rerank_time=rerank_time,
-            candidate_count=len(candidate_parents),
-            final_results=final_results,
-            reason=reason,
-        )
+def _finish_with_reranking(
+    candidate_parents: list[dict],
+    rerank_query: str,
+    settings,
+    timings: dict,
+) -> RetrievalResult:
+    """Tahap 5b: nilai ulang kandidat dengan cross-encoder lalu pilih yang terbaik.
 
-        _record_final_retrieval_metrics(
-            final_results,
-            all_scored_candidates=candidate_parents,
-        )
-        set_field(reranked_candidates=_serialize_parent_candidates(final_results))
-
-        return RetrievalResult(
-            parent_documents=final_results,
-            is_empty=not final_results,
-        )
-
-    # ------------------------------------------------------------------
-    # Stage 5B: Cross-encoder reranking
-    # ------------------------------------------------------------------
-
+    Jika reranker error, kembali ke urutan hybrid (fallback) supaya chatbot
+    tetap bisa menjawab.
+    """
     start_stage("reranking")
     started_at = time.time()
 
     reranked: list[dict] = []
-    final_results: list[dict] = []
-    reason = ""
-    top_score = 0.0
-
     try:
-        from src.retrieval.reranker import CrossEncoderReranker
-
-        reranked = CrossEncoderReranker().rerank(
-            query=rerank_query,
-            documents=candidate_parents,
-            # Keep every scored candidate for diagnosis. Final selection still
-            # applies rerank_top_n below, so retrieval behavior is unchanged.
-            top_n=len(candidate_parents),
-        )
-
-        for document in reranked:
-            document["score_source"] = "cross_encoder"
-            document["rerank_method"] = "cross_encoder"
-
-        final_results, reason, top_score = _select_reranked_documents(
-            reranked, settings
-        )
-
+        reranked = _score_with_cross_encoder(candidate_parents, rerank_query)
+        final_results, reason, top_score = _select_reranked_documents(reranked, settings)
     except Exception as exc:
-        logger.warning(
-            "Reranking failed, using unranked top-N: {}",
-            exc,
-        )
-
-        final_results = [
-            dict(document) for document in candidate_parents[: settings.rerank_top_n]
-        ]
-
-        for document in final_results:
-            document["cross_encoder_score"] = document.get(
-                "best_child_score",
-                0.0,
-            )
-            document["score_source"] = "hybrid_fallback"
-            document["rerank_method"] = "fallback"
-
-        top_score = (
-            final_results[0].get(
-                "cross_encoder_score",
-                0.0,
-            )
-            if final_results
-            else 0.0
-        )
-
-        reason = "Reranking Failed (Fallback)"
+        logger.warning("Reranking failed, using unranked top-N: {}", exc)
+        final_results, reason, top_score = _fallback_to_hybrid_order(candidate_parents, settings)
 
     rerank_time = time.time() - started_at
     end_stage()
 
-    # ------------------------------------------------------------------
-    # Final metrics
-    # ------------------------------------------------------------------
-
     _log_pipeline_summary(
-        pipeline_start=pipeline_start,
-        parse_time=parse_time,
-        search_time=search_time,
-        fetch_time=fetch_time,
+        **timings,
         rerank_time=rerank_time,
         candidate_count=len(candidate_parents),
         final_results=final_results,
         reason=reason,
         top_score=top_score,
     )
-
     _record_final_retrieval_metrics(
         final_results,
         all_scored_candidates=(reranked if reranked else candidate_parents),
@@ -363,10 +316,38 @@ def run_retrieval(
         )
     )
 
-    return RetrievalResult(
-        parent_documents=final_results,
-        is_empty=not final_results,
+    return RetrievalResult(parent_documents=final_results, is_empty=not final_results)
+
+
+def _score_with_cross_encoder(candidate_parents: list[dict], rerank_query: str) -> list[dict]:
+    """Beri skor cross-encoder ke SEMUA kandidat (diurutkan dari skor tertinggi)."""
+    from src.retrieval.reranker import CrossEncoderReranker
+
+    reranked = CrossEncoderReranker().rerank(
+        query=rerank_query,
+        documents=candidate_parents,
+        # Semua kandidat diberi skor untuk keperluan diagnosis. Pemilihan akhir
+        # tetap memakai rerank_top_n di _select_reranked_documents().
+        top_n=len(candidate_parents),
     )
+    for document in reranked:
+        document["score_source"] = "cross_encoder"
+        document["rerank_method"] = "cross_encoder"
+    return reranked
+
+
+def _fallback_to_hybrid_order(candidate_parents: list[dict], settings) -> tuple[list[dict], str, float]:
+    """Dipakai jika reranker error: ambil top-N dari urutan hybrid search."""
+    final_results = [
+        dict(document) for document in candidate_parents[: settings.rerank_top_n]
+    ]
+    for document in final_results:
+        document["cross_encoder_score"] = document.get("best_child_score", 0.0)
+        document["score_source"] = "hybrid_fallback"
+        document["rerank_method"] = "fallback"
+
+    top_score = final_results[0].get("cross_encoder_score", 0.0) if final_results else 0.0
+    return final_results, "Reranking Failed (Fallback)", top_score
 
 
 # ============================================================================
