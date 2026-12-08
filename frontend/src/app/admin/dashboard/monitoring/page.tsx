@@ -1,98 +1,219 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import {
-  LayoutDashboard, Gauge, ShieldAlert, RefreshCw,
+  CircleHelp, Clock, FileSearch, Hourglass, MessagesSquare, ServerCrash, Timer, TriangleAlert,
 } from 'lucide-react';
-import { useMetric } from '@/lib/useMetric';
-import { getQueryLog } from '@/lib/monitoringApi';
-import type { StageKey } from '@/lib/monitoringTypes';
-import type { ListModalState } from '@/components/monitoring/tabs/types';
-import ListDrilldownModal from '@/components/monitoring/ListDrilldownModal';
+import { getDomains, getProblems, getSummary, getTopSections } from '@/lib/monitoringApi';
+import type {
+  DomainCount, FailureKind, Period, ProblemPage, Section, Summary, TopSections,
+} from '@/lib/monitoringTypes';
+import {
+  fmtDateTime, fmtSeconds, fmtThousand, formatChannel, formatDomain, KIND_LABELS, witaDay,
+} from '@/lib/monitoringUtils';
+import HBarList from '@/components/monitoring/HBarList';
 import QueryDetailModal from '@/components/monitoring/QueryDetailModal';
-import OverviewTab from '@/components/monitoring/tabs/OverviewTab';
-import PerformanceTab from '@/components/monitoring/tabs/PerformanceTab';
-import ReliabilityTab from '@/components/monitoring/tabs/ReliabilityTab';
+import StatCard from '@/components/monitoring/StatCard';
 import '../../monitoring.css';
 
-const TABS = [
-  { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard, Component: OverviewTab },
-  { id: 'performance', label: 'Performa & Latency', icon: Gauge, Component: PerformanceTab },
-  { id: 'reliability', label: 'Keandalan & Error', icon: ShieldAlert, Component: ReliabilityTab },
-] as const;
+interface Report {
+  summary: Summary;
+  problems: ProblemPage;
+  sections: TopSections;
+  domains: DomainCount[];
+}
+
+const FAILURE_CARDS = [
+  { kind: 'quota', icon: Hourglass },
+  { kind: 'model', icon: ServerCrash },
+  { kind: 'retrieval', icon: FileSearch },
+  { kind: 'timeout', icon: Timer },
+  { kind: 'other', icon: TriangleAlert },
+] as const satisfies readonly { kind: FailureKind; icon: unknown }[];
 
 export default function MonitoringPage() {
-  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['id']>('overview');
-  const [days, setDays] = useState(7);
-  const [detailRequestId, setDetailRequestId] = useState<string | null>(null);
-  const [listModal, setListModal] = useState<ListModalState | null>(null);
+  const [filter, setFilter] = useState<Period>(() => ({ start: witaDay(6), end: witaDay() }));
+  const [period, setPeriod] = useState(filter);
+  const [report, setReport] = useState<Report | null>(null);
+  const [error, setError] = useState('');
+  const [detailId, setDetailId] = useState<string | null>(null);
 
-  const queryLogQuery = useMetric(() => getQueryLog(days, 500), [days]);
-  const queryLog = queryLogQuery.data || [];
+  // Setiap kali periode diterapkan, muat keempat ringkasan sekaligus.
+  useEffect(() => {
+    let active = true;
+    Promise.all([getSummary(period), getProblems(period, 0), getTopSections(period), getDomains(period)])
+      .then(([summary, problems, sections, domains]) => {
+        if (active) setReport({ summary: summary.data, problems, sections: sections.data, domains: domains.data });
+      })
+      .catch((reason) => { if (active) setError(messageOf(reason)); });
+    return () => { active = false; };
+  }, [period]);
 
-  const openDetail = (requestId: string) => setDetailRequestId(requestId);
-  const openList = (config: { title: string; subtitle?: string; rows: typeof queryLog; highlightStage?: StageKey }) =>
-    setListModal(config);
+  function applyFilter(event: FormEvent) {
+    event.preventDefault();
+    setReport(null);
+    setError('');
+    setPeriod({ ...filter }); // objek baru, jadi tombol ini juga berfungsi sebagai muat ulang
+  }
 
-  const ActiveComponent = TABS.find((t) => t.id === activeTab)?.Component || OverviewTab;
+  async function loadMoreProblems() {
+    if (!report || report.problems.next_offset === null) return;
+    try {
+      const page = await getProblems(period, report.problems.next_offset);
+      setReport({
+        ...report,
+        problems: { data: [...report.problems.data, ...page.data], next_offset: page.next_offset },
+      });
+    } catch (reason) {
+      setError(messageOf(reason));
+    }
+  }
 
   return (
     <div>
       <div className="mon-page-header">
         <div>
           <h1>Monitoring</h1>
-          <p>Ringkasan, performa, dan keandalan chatbot.</p>
+          <p>Pertanyaan yang masuk, yang gagal atau tidak terjawab, dan bagian panduan yang dipakai menjawab.</p>
         </div>
-        <div className="mon-toolbar">
-          <select className="mon-days-select" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            <option value={1}>24 jam terakhir</option>
-            <option value={7}>7 hari terakhir</option>
-            <option value={14}>14 hari terakhir</option>
-            <option value={30}>30 hari terakhir</option>
-          </select>
-          <button
-            className={`mon-refresh-btn${queryLogQuery.loading ? ' loading' : ''}`}
-            onClick={() => queryLogQuery.reload()}
-          >
-            <RefreshCw /> Refresh
-          </button>
-        </div>
+        <form className="mon-toolbar" onSubmit={applyFilter}>
+          <label>Mulai (WITA)
+            <input type="date" required value={filter.start} max={filter.end}
+              onChange={(event) => setFilter({ ...filter, start: event.target.value })} />
+          </label>
+          <label>Selesai (WITA)
+            <input type="date" required value={filter.end} min={filter.start}
+              onChange={(event) => setFilter({ ...filter, end: event.target.value })} />
+          </label>
+          <button className="btn btn-primary" disabled={!report && !error}>Tampilkan</button>
+        </form>
       </div>
 
-      <div className="mon-tabs">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            className={`mon-tab-btn${activeTab === t.id ? ' active' : ''}`}
-            onClick={() => setActiveTab(t.id)}
-          >
-            <t.icon />
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {error && <p className="modal-error" role="alert">{error}</p>}
+      {!report && !error && <p className="modal-loading" role="status">Memuat data…</p>}
+      {report && (
+        <>
+          <SummaryCards summary={report.summary} />
+          <ProblemTable page={report.problems} onOpen={setDetailId} onMore={loadMoreProblems} />
+          <div className="apanel-row">
+            <TopSectionsPanel sections={report.sections} />
+            <DomainsPanel domains={report.domains} total={report.summary.total} />
+          </div>
+        </>
+      )}
 
-      <ActiveComponent
-        days={days}
-        queryLog={queryLog}
-        queryLogLoading={queryLogQuery.loading}
-        openDetail={openDetail}
-        openList={openList}
-      />
-
-      <ListDrilldownModal
-        open={!!listModal}
-        onClose={() => setListModal(null)}
-        title={listModal?.title || ''}
-        subtitle={listModal?.subtitle}
-        rows={listModal?.rows || []}
-        highlightStage={listModal?.highlightStage}
-        onOpenDetail={(id) => {
-          setListModal(null);
-          setDetailRequestId(id);
-        }}
-      />
-      <QueryDetailModal key={detailRequestId} requestId={detailRequestId} onClose={() => setDetailRequestId(null)} />
+      <QueryDetailModal key={detailId} requestId={detailId} onClose={() => setDetailId(null)} />
     </div>
   );
+}
+
+function SummaryCards({ summary }: { summary: Summary }) {
+  const share = (count: number) =>
+    summary.total ? `${((count / summary.total) * 100).toLocaleString('id-ID', { maximumFractionDigits: 1 })}% dari total` : undefined;
+
+  return (
+    <div className="astat-grid">
+      <StatCard label="Total pertanyaan" value={fmtThousand(summary.total)} icon={MessagesSquare} />
+      {FAILURE_CARDS.map(({ kind, icon }) => (
+        <StatCard key={kind} label={`Gagal: ${KIND_LABELS[kind].toLowerCase()}`} icon={icon} color="coral"
+          value={fmtThousand(summary.failed[kind])} note={share(summary.failed[kind])}
+          warn={summary.failed[kind] > 0} />
+      ))}
+      <StatCard label="Tidak terjawab" value={fmtThousand(summary.unanswered)} icon={CircleHelp} color="amber"
+        note={share(summary.unanswered)} />
+      <StatCard label="Median waktu jawab" value={fmtSeconds(summary.median_ms)} icon={Clock} color="teal"
+        note="dari pertanyaan yang berhasil diproses" />
+    </div>
+  );
+}
+
+function ProblemTable({ page, onOpen, onMore }: {
+  page: ProblemPage;
+  onOpen: (requestId: string) => void;
+  onMore: () => void;
+}) {
+  return (
+    <section className="apanel mon-section">
+      <h3>Pertanyaan gagal dan tidak terjawab</h3>
+      <p className="apanel-desc">
+        Terbaru di atas. Pilih teks pertanyaan untuk melihat rinciannya.
+      </p>
+      {page.data.length === 0 ? <p className="atable-empty">Tidak ada pertanyaan bermasalah pada periode ini.</p> : (
+        <div className="atable-scroll">
+          <table className="atable">
+            <thead><tr><th>Waktu (WITA)</th><th>Kanal</th><th>Jenis</th><th>Pertanyaan</th></tr></thead>
+            <tbody>
+              {page.data.map((problem) => (
+                <tr key={problem.request_id}>
+                  <td className="atable-mono">{fmtDateTime(problem.created_at)}</td>
+                  <td>{formatChannel(problem.channel)}</td>
+                  <td>
+                    <span className={`status-badge ${problem.kind === 'unanswered' ? 'status-warning' : 'status-danger'}`}>
+                      {KIND_LABELS[problem.kind]}
+                    </span>
+                  </td>
+                  <td>
+                    <button type="button" className="mon-question-btn" onClick={() => onOpen(problem.request_id)}>
+                      {problem.question || '(tanpa teks pertanyaan)'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {page.next_offset !== null && (
+        <button type="button" className="atable-more-link" onClick={onMore}>Muat pertanyaan berikutnya</button>
+      )}
+    </section>
+  );
+}
+
+function TopSectionsPanel({ sections }: { sections: TopSections }) {
+  return (
+    <section className="apanel">
+      <h3>Bagian panduan paling sering dirujuk</h3>
+      <p className="apanel-desc">Jumlah pertanyaan yang jawabannya memakai bagian tersebut.</p>
+      {sections.top.length === 0 ? <p className="atable-empty">Belum ada bagian yang dirujuk pada periode ini.</p> : (
+        <HBarList numbered items={sections.top.map((section) => ({
+          label: sectionName(section), value: section.count, valueLabel: `${fmtThousand(section.count)} pertanyaan`,
+        }))} />
+      )}
+      {sections.never_retrieved.length > 0 && (
+        <details className="mon-details">
+          <summary>
+            {sections.never_retrieved.length} dari {sections.total_sections} bagian belum pernah dirujuk pada periode ini
+          </summary>
+          <ul>
+            {sections.never_retrieved.map((section) => <li key={section.parent_id}>{sectionName(section)}</li>)}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function DomainsPanel({ domains, total }: { domains: DomainCount[]; total: number }) {
+  return (
+    <section className="apanel">
+      <h3>Sebaran pertanyaan per panduan</h3>
+      <p className="apanel-desc">Panduan yang dikenali dari isi pertanyaan, dari {fmtThousand(total)} pertanyaan.</p>
+      {domains.length === 0 ? <p className="atable-empty">Belum ada pertanyaan pada periode ini.</p> : (
+        <HBarList items={domains.map((row) => ({
+          label: formatDomain(row.domain), value: row.count, valueLabel: fmtThousand(row.count),
+        }))} />
+      )}
+    </section>
+  );
+}
+
+function sectionName(section: Section): string {
+  if (!section.title) return `${section.parent_id} (bagian sudah dihapus)`;
+  return `${formatDomain(section.domain)} · ${section.title}`;
+}
+
+function messageOf(reason: unknown): string {
+  return reason instanceof Error ? reason.message : 'Gagal memuat data.';
 }

@@ -1,10 +1,8 @@
 'use client';
 
 import type { LucideIcon } from 'lucide-react';
-import { AlertTriangle } from 'lucide-react';
 
-export type StatColor = 'purple' | 'blue' | 'amber' | 'coral' | 'teal' | 'indigo' | 'emerald' | 'gray';
-export type Severity = 'ok' | 'warn' | 'crit';
+export type StatColor = 'purple' | 'amber' | 'coral' | 'teal';
 
 interface StatCardProps {
   label: string;
@@ -12,23 +10,15 @@ interface StatCardProps {
   icon: LucideIcon;
   color?: StatColor;
   note?: string;
-  /** Kalau diisi, kartu dapat border+ikon warning/danger di ATAS warna dekoratif biasa —
-   * ini yang menjawab catatan review desain sebelumnya (kartu sebelumnya statis). */
-  severity?: Severity;
-  onClick?: () => void;
+  /** Beri bingkai peringatan, mis. saat jumlah kegagalan lebih dari nol. */
+  warn?: boolean;
 }
 
-export default function StatCard({ label, value, icon: Icon, color = 'purple', note, severity = 'ok', onClick }: StatCardProps) {
-  const clickable = !!onClick;
+export default function StatCard({ label, value, icon: Icon, color = 'purple', note, warn }: StatCardProps) {
   return (
-    <div
-      className={`astat-card astat-${color}${severity !== 'ok' ? ` astat-sev-${severity}` : ''}${clickable ? ' clickable' : ''}`}
-      onClick={onClick}
-      role={clickable ? 'button' : undefined}
-      tabIndex={clickable ? 0 : undefined}
-    >
+    <div className={`astat-card astat-${color}${warn ? ' astat-sev-warn' : ''}`}>
       <div className="astat-icon">
-        {severity === 'crit' ? <AlertTriangle style={{ width: 18, height: 18 }} /> : <Icon style={{ width: 18, height: 18 }} />}
+        <Icon style={{ width: 18, height: 18 }} />
       </div>
       <div className="astat-body">
         <span className="astat-label">{label}</span>

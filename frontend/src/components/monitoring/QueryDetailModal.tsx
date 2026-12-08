@@ -14,7 +14,6 @@ import type { RequestDetail } from '@/lib/monitoringTypes';
 import { PIPELINE_STAGE_KEYS, STAGE_LABELS } from '@/lib/monitoringTypes';
 import {
   deriveDisplayStatus,
-  deriveErrorDetail,
   formatErrorSource,
   STATUS_BADGE_CLASS,
   STATUS_LABEL,
@@ -25,7 +24,7 @@ import {
   fmtUsd,
   fmtThousand,
 } from '@/lib/monitoringUtils';
-import HBarList from './charts/HBarList';
+import HBarList from './HBarList';
 
 export default function QueryDetailModal({
   requestId,
@@ -56,7 +55,7 @@ export default function QueryDetailModal({
             error:
               error instanceof Error
                 ? error.message
-                : 'Gagal memuat detail request.',
+                : 'Gagal memuat rincian pertanyaan.',
           });
       });
     return () => {
@@ -71,10 +70,10 @@ export default function QueryDetailModal({
   const dstatus = data ? deriveDisplayStatus(data) : null;
 
   return (
-    <Dialog title="Detail request" onClose={onClose} wide>
+    <Dialog title="Rincian pertanyaan" onClose={onClose} wide>
       <p className="atable-mono">{requestId}</p>
       <div className="modal-body-scroll">
-        {loading && <div className="modal-loading">Memuat detail…</div>}
+        {loading && <div className="modal-loading">Memuat rincian…</div>}
         {error && <div className="modal-error">{error}</div>}
 
         {data && dstatus && (
@@ -92,64 +91,63 @@ export default function QueryDetailModal({
             <div className="detail-info-grid">
               <div className="info-field">
                 <span className="info-label">
-                  <User style={{ width: 13, height: 13 }} /> User
+                  <User style={{ width: 13, height: 13 }} /> Pengguna
                 </span>
                 <span className="info-value">{data.username || '—'}</span>
               </div>
               <div className="info-field">
-                <span className="info-label">Session</span>
+                <span className="info-label">Sesi</span>
                 <span className="info-value atable-mono">
                   {data.session_id || '—'}
                 </span>
               </div>
               <div className="info-field">
-                <span className="info-label">Channel</span>
+                <span className="info-label">Kanal</span>
                 <span className="info-value">
                   {formatChannel(data.channel)}
                 </span>
               </div>
               <div className="info-field">
-                <span className="info-label">Domain</span>
+                <span className="info-label">Panduan</span>
                 <span className="info-value">
                   {formatDomain(data.domain_detected)}
                 </span>
               </div>
               <div className="info-field">
                 <span className="info-label">
-                  <Clock style={{ width: 13, height: 13 }} /> Waktu
+                  <Clock style={{ width: 13, height: 13 }} /> Waktu (WITA)
                 </span>
                 <span className="info-value">
                   {fmtDateTime(data.created_at)}
                 </span>
               </div>
               <div className="info-field">
-                <span className="info-label">Total Latency</span>
+                <span className="info-label">Lama proses</span>
                 <span className="info-value">{fmtMs(data.total_ms)}</span>
               </div>
             </div>
 
-            {/* Error detail kalau ada */}
+            {/* Keterangan galat, kalau ada */}
             {data.status === 'error' && (
               <div className="detail-error-box">
                 <div className="deb-title">
                   {formatErrorSource(data.error_source)}
                 </div>
-                <div className="deb-detail">
-                  {deriveErrorDetail(data.error_source, data.error_type)}
-                </div>
+                {data.error_type && (
+                  <div className="deb-detail">{data.error_type}</div>
+                )}
                 {data.openai_retry_count > 0 && (
                   <div className="deb-retry">
-                    Retry OpenAI: {data.openai_retry_count}x sebelum gagal
+                    Dicoba ulang ke OpenAI {data.openai_retry_count} kali sebelum gagal
                   </div>
                 )}
               </div>
             )}
 
-            {/* G1: breakdown latency 8 tahap untuk request ini */}
+            {/* Lama tiap tahap proses */}
             <div className="detail-section">
               <h4>
-                <Layers style={{ width: 14, height: 14 }} /> Breakdown Latency
-                per Tahap
+                <Layers style={{ width: 14, height: 14 }} /> Lama tiap tahap proses
               </h4>
               <HBarList
                 items={PIPELINE_STAGE_KEYS.map((key) => ({
@@ -162,7 +160,7 @@ export default function QueryDetailModal({
               />
             </div>
 
-            {/* D: token & cost */}
+            {/* Token dan biaya */}
             {data.status === 'success' && (
               <div className="detail-section">
                 <h4>
@@ -197,12 +195,11 @@ export default function QueryDetailModal({
               </div>
             )}
 
-            {/* G5: detail cross-encoder per dokumen kandidat */}
+            {/* Bagian panduan kandidat beserta skornya */}
             {data.retrieval_detail && data.retrieval_detail.length > 0 && (
               <div className="detail-section">
                 <h4>
-                  <FileSearch style={{ width: 14, height: 14 }} /> Detail
-                  Cross-Encoder ({data.retrieval_detail.length} kandidat)
+                  <FileSearch style={{ width: 14, height: 14 }} /> Bagian panduan kandidat ({data.retrieval_detail.length})
                 </h4>
                 <div className="atable-scroll">
                   <table className="atable atable-compact">

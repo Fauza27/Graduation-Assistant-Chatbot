@@ -1,217 +1,186 @@
-"""
-Endpoint admin untuk membaca hasil agregasi monitoring (views dari Fase 7).
-Semua endpoint di sini read-only dan butuh autentikasi admin.
+"""Pemantauan admin: gambaran pertanyaan mahasiswa pada satu periode tanggal (WITA).
+
+Semua angka dihitung dari tabel `request_metrics` (satu baris per pertanyaan).
+Halaman Monitoring memakai empat ringkasan di sini, lalu membuka rincian satu
+pertanyaan lewat `request/{request_id}`.
 """
 
-from __future__ import annotations
-
-from datetime import datetime, timedelta, timezone
+from collections import Counter
+from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
-from typing import Any
+from statistics import median
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from loguru import logger
 from supabase import Client, create_client
 
 from config.settings import get_settings
 from src.admin.auth import get_current_admin
 
-router = APIRouter(prefix="/admin/metrics", tags=["Admin Metrics"])
+WITA = timezone(timedelta(hours=8))
+PAGE_SIZE = 50
+FETCH_SIZE = 1000  # Supabase mengirim paling banyak 1000 baris per permintaan.
+TOP_SECTIONS = 10
+FAILURE_KINDS = ("quota", "model", "retrieval", "timeout", "other")
+KIND_FIELDS = "status,error_source,error_type,http_status,is_no_relevant_doc"
+# Permintaan yang ditolak sebelum diproses (belum masuk, bukan admin, masukan tidak valid:
+# HTTP 4xx) bukan pertanyaan gagal, jadi tidak ikut dihitung di mana pun.
+# Bermasalah = kuota habis, galat saat diproses, atau panduan tidak memuat jawabannya.
+REAL_ERROR = "and(status.eq.error,or(http_status.is.null,http_status.gte.500))"
+PROBLEM_FILTER = f"status.eq.quota_rejected,is_no_relevant_doc.is.true,{REAL_ERROR}"
 
-
-# Investigasi & drill-down — dipakai oleh dashboard Monitoring
-# untuk fitur "klik lebih dalam": ranking latency per tahap,
-# detail 1 request, histori lengkap, list error dengan user,
-# list pertanyaan per domain/no-relevant-doc, detail cross-encoder.
-#
-# Desain: SATU endpoint list mentah (`/query-log`) dipakai untuk semua
-# variasi filter/urut/paginasi di sisi frontend (mengikuti pola query log
-# terpadu di mockup), plus SATU endpoint detail (`/request/{id}`) yang juga
-# menyertakan `retrieval_detail` (skor cross-encoder per dokumen kandidat).
-
-_QUERY_LOG_FIELDS = (
-    "request_id,created_at,session_id,mahasiswa_id,username,channel,question,"
-    "domain_detected,status,error_source,error_type,total_ms,"
-    "stage_validation_ms,stage_session_load_ms,stage_reformulation_ms,"
-    "stage_embedding_ms,stage_retrieval_ms,stage_reranking_ms,"
-    "stage_parent_assembly_ms,stage_generation_ms,stage_db_save_ms,"
-    "num_docs_retrieved,num_docs_after_rerank,top_cross_encoder_score,"
-    "avg_cross_encoder_score,is_no_relevant_doc"
+router = APIRouter(
+    prefix="/admin/metrics",
+    tags=["Admin Metrics"],
+    dependencies=[Depends(get_current_admin)],
 )
 
 
-@router.get("/latency", summary="A1/A3: latency percentile & throughput per jam")
-async def get_latency_stats(days: int = Query(default=7, ge=1, le=90), admin: dict = Depends(get_current_admin)):
-    return _view_response("v_latency_stats_hourly", days, order_col="bucket")
-
-
-@router.get("/stage-breakdown", summary="A2: rata-rata durasi tiap tahap pipeline per hari")
-async def get_stage_breakdown(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
-    return _view_response("v_stage_breakdown_daily", days)
-
-
-@router.get("/errors", summary="B1/B4: error rate & quota rejection rate per hari")
-async def get_error_stats(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
-    return _view_response("v_error_stats_daily", days)
-
-
-@router.get("/errors/breakdown", summary="B2: breakdown error by source")
-async def get_error_breakdown(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
-    return _view_response("v_error_breakdown_daily", days)
-
-
-@router.get("/openai-retry", summary="B3: retry rate ke OpenAI")
-async def get_openai_retry_stats(days: int = Query(default=30, ge=1, le=180), admin: dict = Depends(get_current_admin)):
-    return _view_response("v_openai_retry_stats_daily", days)
-
-
-def _view_response(view_name: str, days: int, order_col: str = "day") -> dict[str, Any]:
-    """Return one consistent API envelope for every metrics view.
-
-    ``_select_view`` also returns diagnostic metadata.  Keeping that metadata
-    beside ``data`` prevents the accidental ``data.data`` response shape that
-    previously broke every array consumer in the monitoring UI.
-    """
-    result = _select_view(view_name, days, order_col=order_col)
+@router.get("/summary")
+def get_summary(start: date, end: date):
+    """Angka kartu: total, gagal per penyebab, tidak terjawab, median waktu jawab."""
+    rows = period_rows(start, end, f"{KIND_FIELDS},total_ms")
+    kinds = Counter(problem_kind(row) for row in rows)
+    durations = [
+        row["total_ms"] for row in rows
+        if row["status"] == "success" and row["total_ms"] is not None
+    ]
     return {
-        "data": result["data"],
-        **result["metadata"],
-    }
-
-
-def _select_view(view_name: str, days: int, order_col: str = "day") -> dict[str, Any]:
-    """
-    Select data from view with date filtering.
-    
-    Returns dict with data and metadata about filtering success.
-    """
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
-    client = _get_supabase_client()
-    query = client.table(view_name).select("*")
-    
-    date_filter_applied = True
-    filter_error = None
-    
-    try:
-        query = query.gte(order_col, since)
-    except Exception as exc:
-        date_filter_applied = False
-        filter_error = str(exc)
-        logger.warning(
-            f"Failed to apply date filter on view '{view_name}' "
-            f"with column '{order_col}': {exc}. "
-            f"Returning unfiltered data (may be large dataset)"
-        )
-    
-    response = query.execute()
-    
-    return {
-        "data": response.data or [],
-        "metadata": {
-            "date_filter_applied": date_filter_applied,
-            "filter_error": filter_error,
-            "requested_days": days,
-            "total_records": len(response.data or [])
+        "data": {
+            "total": len(rows),
+            "failed": {kind: kinds[kind] for kind in FAILURE_KINDS},
+            "unanswered": kinds["unanswered"],
+            "median_ms": median(durations) if durations else None,
         }
     }
 
 
-@router.get("/system/overview", summary="Dashboard overview dengan key metrics")
-async def get_system_overview(days: int = Query(default=7, ge=1, le=30), admin: dict = Depends(get_current_admin)):
-    """Endpoint khusus untuk dashboard overview yang menggabungkan beberapa metrics utama."""
-    client = _get_supabase_client()
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
-    
-    try:
-        # Total requests dalam periode
-        total_requests = client.table("request_metrics").select("*", count="exact").gte("created_at", since).execute()
-        
-        # Success rate
-        success_requests = client.table("request_metrics").select("*", count="exact").eq("status", "success").gte("created_at", since).execute()
-        
-        # Average latency
-        latency_stats = client.table("request_metrics").select("total_ms").eq("status", "success").gte("created_at", since).execute()
-        
-        # Total cost
-        cost_stats = client.table("request_metrics").select("llm_cost_usd,embedding_cost_usd").eq("status", "success").gte("created_at", since).execute()
-        
-        # Active users
-        active_users = client.table("request_metrics").select("mahasiswa_id,session_id").eq("status", "success").gte("created_at", since).execute()
-        
-        # Calculate metrics
-        total_count = total_requests.count or 0
-        success_count = success_requests.count or 0
-        success_rate = (success_count / total_count * 100) if total_count > 0 else 0
-        
-        latencies = [r["total_ms"] for r in (latency_stats.data or []) if r.get("total_ms") is not None]
-        avg_latency = sum(latencies) / len(latencies) if latencies else 0
-        
-        total_cost = sum(
-            (r.get("llm_cost_usd") or 0) + (r.get("embedding_cost_usd") or 0)
-            for r in (cost_stats.data or [])
-        )
-        
-        unique_users = len(set(
-            r.get("mahasiswa_id") or r.get("session_id") 
-            for r in (active_users.data or [])
-            if r.get("mahasiswa_id") or r.get("session_id")
-        ))
-        
-        return {
-            "data": {
-                "period_days": days,
-                "total_requests": total_count,
-                "success_rate_pct": round(success_rate, 2),
-                "avg_latency_ms": round(avg_latency, 2),
-                "total_cost_usd": round(total_cost, 6),
-                "active_users": unique_users,
-            }
-        }
-    except Exception as e:
-        # Log the actual error for debugging instead of generic message
-        logger.error(f"Failed to fetch system overview metrics for {days} days: {str(e)}")
-        return {
-            "error": f"Failed to fetch overview: {str(e)}", 
-            "data": None,
-            "troubleshooting": {
-                "check_database_connection": True,
-                "verify_request_metrics_table": True,
-                "period_days_requested": days,
-                "since_timestamp": since
-            }
-        }
-
-
-@router.get("/query-log", summary="Investigasi: daftar mentah request untuk drill-down (klik tahap/error/domain/dsb)")
-async def get_query_log(
-    days: int = Query(default=7, ge=1, le=90),
-    limit: int = Query(default=500, ge=1, le=2000),
-    admin: dict = Depends(get_current_admin),
-):
-    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
-    client = _get_supabase_client()
-    response = (
-        client.table("request_metrics")
-        .select(_QUERY_LOG_FIELDS)
-        .gte("created_at", since)
+@router.get("/problems")
+def list_problems(start: date, end: date, offset: int = Query(0, ge=0)):
+    """Pertanyaan gagal dan tidak terjawab, terbaru di atas, 50 baris per halaman."""
+    rows = (
+        period_query(start, end, f"request_id,created_at,channel,question,{KIND_FIELDS}")
+        .or_(PROBLEM_FILTER)
         .order("created_at", desc=True)
-        .limit(limit)
+        .range(offset, offset + PAGE_SIZE)  # satu baris lebih, penanda masih ada lanjutan
         .execute()
+        .data
     )
-    return {"data": response.data or []}
+    data = [
+        {
+            "request_id": row["request_id"],
+            "created_at": row["created_at"],
+            "channel": row["channel"],
+            "question": row["question"],
+            "kind": problem_kind(row),
+        }
+        for row in rows[:PAGE_SIZE]
+    ]
+    return {"data": data, "next_offset": offset + PAGE_SIZE if len(rows) > PAGE_SIZE else None}
 
 
-@router.get("/request/{request_id}", summary="Investigasi: detail lengkap satu request (semua tahap, token, cost, retrieval_detail)")
-async def get_request_detail(request_id: str, admin: dict = Depends(get_current_admin)):
-    client = _get_supabase_client()
-    response = client.table("request_metrics").select("*").eq("request_id", request_id).limit(1).execute()
-    rows = response.data or []
+@router.get("/top-sections")
+def get_top_sections(start: date, end: date):
+    """Bagian panduan yang paling sering dipakai menjawab, dan yang belum pernah dipakai."""
+    rows = period_rows(start, end, "status,http_status,retrieved_parent_ids")
+    # Satu pertanyaan dihitung sekali per bagian walau bagian itu muncul berulang.
+    counts = Counter(
+        parent_id for row in rows for parent_id in set(row["retrieved_parent_ids"] or []) if parent_id
+    )
+    sections = {section["parent_id"]: section for section in all_sections()}
+    top = [
+        {**sections.get(parent_id, {"parent_id": parent_id}), "count": count}
+        for parent_id, count in counts.most_common(TOP_SECTIONS)
+    ]
+    never = [section for parent_id, section in sections.items() if parent_id not in counts]
+    return {"data": {"top": top, "never_retrieved": never, "total_sections": len(sections)}}
+
+
+@router.get("/domains")
+def get_domains(start: date, end: date):
+    """Jumlah pertanyaan per panduan yang terdeteksi (termasuk yang di luar cakupan)."""
+    rows = period_rows(start, end, "status,http_status,domain_detected")
+    counts = Counter(row["domain_detected"] or "NONE" for row in rows)
+    return {"data": [{"domain": domain, "count": count} for domain, count in counts.most_common()]}
+
+
+@router.get("/request/{request_id}")
+def get_request_detail(request_id: str):
+    """Seluruh kolom satu pertanyaan, untuk jendela rincian."""
+    rows = (
+        _get_supabase_client().table("request_metrics").select("*")
+        .eq("request_id", request_id).limit(1).execute().data
+    )
     if not rows:
         raise HTTPException(status_code=404, detail="request_id tidak ditemukan")
     return {"data": rows[0]}
 
 
+def period_rows(start: date, end: date, fields: str) -> list[dict]:
+    """Semua pertanyaan pada periode, tanpa permintaan yang ditolak. `fields` wajib memuat
+    `status` dan `http_status`, karena keduanya dipakai untuk mengenali penolakan."""
+    rows = all_rows(
+        lambda: period_query(start, end, fields)
+        .order("created_at").order("request_id")
+    )
+    return [row for row in rows if not is_rejected(row)]
+
+
+def period_query(start: date, end: date, fields: str):
+    """Saring `request_metrics` dari awal hari `start` sampai akhir hari `end` (WITA)."""
+    if end < start or end == date.max:
+        raise HTTPException(422, "Periksa urutan tanggal mulai dan selesai.")
+    return (
+        _get_supabase_client().table("request_metrics").select(fields)
+        .gte("created_at", datetime.combine(start, time.min, WITA).isoformat())
+        .lt("created_at", datetime.combine(end + timedelta(days=1), time.min, WITA).isoformat())
+    )
+
+
+def all_rows(make_query) -> list[dict]:
+    """Ambil hasil per 1000 baris sampai habis. `make_query` membuat kueri baru tiap putaran."""
+    rows: list[dict] = []
+    while True:
+        page = make_query().range(len(rows), len(rows) + FETCH_SIZE - 1).execute().data
+        rows += page
+        if len(page) < FETCH_SIZE:
+            return rows
+
+
+def is_rejected(row: dict) -> bool:
+    """Benar bila permintaan ditolak sebelum diproses (galat HTTP 4xx selain kuota)."""
+    return row["status"] == "error" and 400 <= (row["http_status"] or 0) < 500
+
+
+def problem_kind(row: dict) -> str | None:
+    """Golongkan satu pertanyaan: penyebab gagal, 'unanswered', atau None bila terjawab."""
+    if row["status"] == "quota_rejected":
+        return "quota"
+    if row["status"] != "success":
+        source = row["error_source"]
+        if (
+            source == "timeout"
+            or row["http_status"] == 504
+            or "timeout" in (row["error_type"] or "").lower()
+        ):
+            return "timeout"
+        if source == "openai":
+            return "model"
+        if source in ("retrieval", "supabase"):
+            return "retrieval"
+        return "other"
+    return "unanswered" if row["is_no_relevant_doc"] else None
+
+
+def all_sections() -> list[dict]:
+    """Daftar bagian panduan (induk potongan dokumen) tanpa isi teksnya."""
+    return all_rows(
+        lambda: _get_supabase_client().table("parent_documents")
+        .select("parent_id,title,section,domain").order("parent_id")
+    )
+
+
 @lru_cache(maxsize=1)
 def _get_supabase_client() -> Client:
+    """Satu klien Supabase untuk seluruh proses. Dipakai juga oleh admin_research."""
     settings = get_settings()
     return create_client(settings.supabase_url, settings.supabase_service_key)
