@@ -10,7 +10,7 @@ import type {
   DomainCount, FailureKind, Period, ProblemPage, Section, Summary, TopSections,
 } from '@/lib/monitoringTypes';
 import {
-  fmtDateTime, fmtSeconds, fmtThousand, formatChannel, formatDomain, KIND_LABELS, witaDay,
+  fmtDateTime, fmtSeconds, fmtThousand, formatChannel, formatDomain, KIND_LABELS, MONITORING_START, witaDay,
 } from '@/lib/monitoringUtils';
 import HBarList from '@/components/monitoring/HBarList';
 import QueryDetailModal from '@/components/monitoring/QueryDetailModal';
@@ -33,7 +33,10 @@ const FAILURE_CARDS = [
 ] as const satisfies readonly { kind: FailureKind; icon: unknown }[];
 
 export default function MonitoringPage() {
-  const [filter, setFilter] = useState<Period>(() => ({ start: witaDay(6), end: witaDay() }));
+  const [filter, setFilter] = useState<Period>(() => ({
+    start: witaDay(6) < MONITORING_START ? MONITORING_START : witaDay(6),
+    end: witaDay(),
+  }));
   const [period, setPeriod] = useState(filter);
   const [report, setReport] = useState<Report | null>(null);
   const [error, setError] = useState('');
@@ -75,11 +78,14 @@ export default function MonitoringPage() {
       <div className="mon-page-header">
         <div>
           <h1>Monitoring</h1>
-          <p>Pertanyaan yang masuk, yang gagal atau tidak terjawab, dan bagian panduan yang dipakai menjawab.</p>
+          <p>
+            Pertanyaan yang masuk, yang gagal atau tidak terjawab, dan bagian panduan yang dipakai menjawab.
+            Pertanyaan pengujian tidak dihitung.
+          </p>
         </div>
         <form className="mon-toolbar" onSubmit={applyFilter}>
           <label>Mulai (WITA)
-            <input type="date" required value={filter.start} max={filter.end}
+            <input type="date" required value={filter.start} min={MONITORING_START} max={filter.end}
               onChange={(event) => setFilter({ ...filter, start: event.target.value })} />
           </label>
           <label>Selesai (WITA)

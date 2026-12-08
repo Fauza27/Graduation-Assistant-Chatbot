@@ -45,7 +45,7 @@ class FakeQuery:
 @pytest.fixture
 def database(monkeypatch):
     """Pasang tabel tiruan; tes mengisi `tables` dan memeriksa `calls`."""
-    tables, calls = {"request_metrics": [], "parent_documents": []}, []
+    tables, calls = {"request_metrics": [], "parent_documents": [], "research_turns": []}, []
 
     class FakeClient:
         def table(self, name):
@@ -114,25 +114,47 @@ def test_all_rows_keeps_fetching_until_a_short_page(database, monkeypatch):
     assert admin_metrics.get_summary(START, END)["data"]["total"] == 5
 
 
-def test_problems_are_filtered_in_the_database_and_paged(database, monkeypatch):
+def test_questions_before_the_monitoring_start_are_never_fetched(database):
+    admin_metrics.get_summary(date(2026, 9, 1), END)
+
+    assert ("gte", "created_at", "2026-11-09T00:00:00+08:00") in database.calls
+
+
+def test_questions_marked_as_testing_are_left_out_everywhere(database):
+    database.tables["research_turns"] = [{"request_id": "uji"}]
+    database.tables["request_metrics"] = [
+        question(request_id="asli", retrieved_parent_ids=["p1"]),
+        question(request_id="uji", status="quota_rejected", retrieved_parent_ids=["p2"],
+                 domain_detected="KKP"),
+    ]
+
+    assert ("eq", "disposition", "test") not in database.calls
+    assert admin_metrics.get_summary(START, END)["data"]["total"] == 1
+    assert ("eq", "disposition", "test") in database.calls
+    assert admin_metrics.list_problems(START, END, offset=0)["data"] == []
+    assert [s["parent_id"] for s in admin_metrics.get_top_sections(START, END)["data"]["top"]] == ["p1"]
+    assert admin_metrics.get_domains(START, END)["data"] == [{"domain": "PI", "count": 1}]
+
+
+def test_problems_are_newest_first_and_paged(database, monkeypatch):
     monkeypatch.setattr(admin_metrics, "PAGE_SIZE", 2)
     database.tables["request_metrics"] = [
-        question(request_id="a", status="quota_rejected"),
+        question(request_id="a", status="error", error_source="openai", http_status=502),
+        question(request_id="terjawab"),
+        question(request_id="ditolak", status="error", http_status=401),
         question(request_id="b", is_no_relevant_doc=True),
-        question(request_id="c", status="error", error_source="openai", http_status=502),
+        question(request_id="c", status="quota_rejected", http_status=429),
     ]
 
     first = admin_metrics.list_problems(START, END, offset=0)
     second = admin_metrics.list_problems(START, END, offset=first["next_offset"])
 
-    assert ("or_", admin_metrics.PROBLEM_FILTER) in database.calls
-    assert ("order", "created_at") in database.calls
     assert [row["kind"] for row in first["data"]] == ["quota", "unanswered"]
     assert first["data"][0] == {
-        "request_id": "a", "created_at": "2026-12-03T02:00:00+00:00",
+        "request_id": "c", "created_at": "2026-12-03T02:00:00+00:00",
         "channel": "website", "question": "Apa syarat PI?", "kind": "quota",
     }
-    assert [row["request_id"] for row in second["data"]] == ["c"]
+    assert [row["request_id"] for row in second["data"]] == ["a"]
     assert second["next_offset"] is None
 
 
@@ -187,11 +209,7 @@ def test_request_detail_returns_the_row_or_404(database):
     assert error.value.status_code == 404
 
 
-def test_problem_filter_keeps_real_errors_and_drops_rejections():
-    assert admin_metrics.PROBLEM_FILTER == (
-        "status.eq.quota_rejected,is_no_relevant_doc.is.true,"
-        "and(status.eq.error,or(http_status.is.null,http_status.gte.500))"
-    )
+def test_only_4xx_errors_other_than_quota_count_as_rejected():
     assert admin_metrics.is_rejected(question(status="error", http_status=403))
     assert not admin_metrics.is_rejected(question(status="quota_rejected", http_status=429))
     assert not admin_metrics.is_rejected(question(status="error", http_status=None))
