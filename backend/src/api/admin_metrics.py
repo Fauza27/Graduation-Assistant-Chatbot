@@ -1,6 +1,7 @@
 """Pemantauan admin: gambaran pertanyaan mahasiswa pada satu periode tanggal (WITA).
 
 Semua angka dihitung dari tabel `request_metrics` (satu baris per pertanyaan).
+Pertanyaan pengujian tidak ikut dihitung: lihat `MONITORING_START` dan `period_rows`.
 Halaman Monitoring memakai empat ringkasan di sini, lalu membuka rincian satu
 pertanyaan lewat `request/{request_id}`.
 """
@@ -17,16 +18,16 @@ from config.settings import get_settings
 from src.admin.auth import get_current_admin
 
 WITA = timezone(timedelta(hours=8))
+# Pengumpulan data penelitian dimulai 9 November 2026. Semua pertanyaan sebelum tanggal
+# itu adalah pengujian selama pengembangan, jadi tidak pernah ditampilkan di Monitoring.
+MONITORING_START = date(2026, 11, 9)
 PAGE_SIZE = 50
 FETCH_SIZE = 1000  # Supabase mengirim paling banyak 1000 baris per permintaan.
 TOP_SECTIONS = 10
 FAILURE_KINDS = ("quota", "model", "retrieval", "timeout", "other")
-KIND_FIELDS = "status,error_source,error_type,http_status,is_no_relevant_doc"
-# Permintaan yang ditolak sebelum diproses (belum masuk, bukan admin, masukan tidak valid:
-# HTTP 4xx) bukan pertanyaan gagal, jadi tidak ikut dihitung di mana pun.
-# Bermasalah = kuota habis, galat saat diproses, atau panduan tidak memuat jawabannya.
-REAL_ERROR = "and(status.eq.error,or(http_status.is.null,http_status.gte.500))"
-PROBLEM_FILTER = f"status.eq.quota_rejected,is_no_relevant_doc.is.true,{REAL_ERROR}"
+# Kolom yang selalu diambil: untuk mengenali pertanyaan pengujian dan permintaan yang ditolak.
+BASE_FIELDS = "request_id,status,http_status"
+KIND_FIELDS = "error_source,error_type,is_no_relevant_doc"
 
 router = APIRouter(
     prefix="/admin/metrics",
@@ -57,15 +58,8 @@ def get_summary(start: date, end: date):
 @router.get("/problems")
 def list_problems(start: date, end: date, offset: int = Query(0, ge=0)):
     """Pertanyaan gagal dan tidak terjawab, terbaru di atas, 50 baris per halaman."""
-    rows = (
-        period_query(start, end, f"request_id,created_at,channel,question,{KIND_FIELDS}")
-        .or_(PROBLEM_FILTER)
-        .order("created_at", desc=True)
-        .range(offset, offset + PAGE_SIZE)  # satu baris lebih, penanda masih ada lanjutan
-        .execute()
-        .data
-    )
-    data = [
+    rows = period_rows(start, end, f"created_at,channel,question,{KIND_FIELDS}")
+    problems = [
         {
             "request_id": row["request_id"],
             "created_at": row["created_at"],
@@ -73,15 +67,20 @@ def list_problems(start: date, end: date, offset: int = Query(0, ge=0)):
             "question": row["question"],
             "kind": problem_kind(row),
         }
-        for row in rows[:PAGE_SIZE]
+        for row in reversed(rows)
+        if problem_kind(row)
     ]
-    return {"data": data, "next_offset": offset + PAGE_SIZE if len(rows) > PAGE_SIZE else None}
+    more = len(problems) > offset + PAGE_SIZE
+    return {
+        "data": problems[offset:offset + PAGE_SIZE],
+        "next_offset": offset + PAGE_SIZE if more else None,
+    }
 
 
 @router.get("/top-sections")
 def get_top_sections(start: date, end: date):
     """Bagian panduan yang paling sering dipakai menjawab, dan yang belum pernah dipakai."""
-    rows = period_rows(start, end, "status,http_status,retrieved_parent_ids")
+    rows = period_rows(start, end, "retrieved_parent_ids")
     # Satu pertanyaan dihitung sekali per bagian walau bagian itu muncul berulang.
     counts = Counter(
         parent_id for row in rows for parent_id in set(row["retrieved_parent_ids"] or []) if parent_id
@@ -98,7 +97,7 @@ def get_top_sections(start: date, end: date):
 @router.get("/domains")
 def get_domains(start: date, end: date):
     """Jumlah pertanyaan per panduan yang terdeteksi (termasuk yang di luar cakupan)."""
-    rows = period_rows(start, end, "status,http_status,domain_detected")
+    rows = period_rows(start, end, "domain_detected")
     counts = Counter(row["domain_detected"] or "NONE" for row in rows)
     return {"data": [{"domain": domain, "count": count} for domain, count in counts.most_common()]}
 
@@ -116,24 +115,22 @@ def get_request_detail(request_id: str):
 
 
 def period_rows(start: date, end: date, fields: str) -> list[dict]:
-    """Semua pertanyaan pada periode, tanpa permintaan yang ditolak. `fields` wajib memuat
-    `status` dan `http_status`, karena keduanya dipakai untuk mengenali penolakan."""
-    rows = all_rows(
-        lambda: period_query(start, end, fields)
-        .order("created_at").order("request_id")
-    )
-    return [row for row in rows if not is_rejected(row)]
+    """Pertanyaan mahasiswa pada periode, urut waktu, dengan kolom `fields`.
 
-
-def period_query(start: date, end: date, fields: str):
-    """Saring `request_metrics` dari awal hari `start` sampai akhir hari `end` (WITA)."""
+    Tidak termasuk permintaan yang ditolak sebelum diproses dan pertanyaan yang
+    ditandai admin sebagai pengujian.
+    """
     if end < start or end == date.max:
         raise HTTPException(422, "Periksa urutan tanggal mulai dan selesai.")
-    return (
-        _get_supabase_client().table("request_metrics").select(fields)
-        .gte("created_at", datetime.combine(start, time.min, WITA).isoformat())
+    first_day = max(start, MONITORING_START)
+    rows = all_rows(
+        lambda: _get_supabase_client().table("request_metrics").select(f"{BASE_FIELDS},{fields}")
+        .gte("created_at", datetime.combine(first_day, time.min, WITA).isoformat())
         .lt("created_at", datetime.combine(end + timedelta(days=1), time.min, WITA).isoformat())
+        .order("created_at").order("request_id")
     )
+    tests = testing_request_ids()
+    return [row for row in rows if not is_rejected(row) and row["request_id"] not in tests]
 
 
 def all_rows(make_query) -> list[dict]:
@@ -144,6 +141,15 @@ def all_rows(make_query) -> list[dict]:
         rows += page
         if len(page) < FETCH_SIZE:
             return rows
+
+
+def testing_request_ids() -> set[str]:
+    """ID pertanyaan yang pada halaman Penelaahan ditandai "Pengujian / dikeluarkan"."""
+    turns = all_rows(
+        lambda: _get_supabase_client().table("research_turns").select("request_id")
+        .eq("disposition", "test").order("id")
+    )
+    return {turn["request_id"] for turn in turns}
 
 
 def is_rejected(row: dict) -> bool:

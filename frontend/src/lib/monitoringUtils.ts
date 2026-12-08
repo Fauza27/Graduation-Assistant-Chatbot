@@ -92,5 +92,8 @@ const witaDateTime = new Intl.DateTimeFormat('id-ID', {
 
 export const fmtDateTime = (iso: string) => witaDateTime.format(new Date(iso));
 
+/** Tanggal paling awal di Monitoring; sama dengan MONITORING_START di backend/src/api/admin_metrics.py. */
+export const MONITORING_START = '2026-11-09';
+
 /** Tanggal WITA (YYYY-MM-DD) untuk `daysAgo` hari yang lalu; 0 = hari ini. */
 export const witaDay = (daysAgo = 0) => witaDate.format(new Date(Date.now() - daysAgo * 86_400_000));
