@@ -15,7 +15,7 @@ riwayat, dan knowledge base yang sudah ada dipertahankan sebagai fondasi.
 | `/profil` | Melihat profil mahasiswa |
 | `/admin/login` | Login admin, terpisah dari shell dashboard |
 | `/admin/dashboard` | Mengelola knowledge base |
-| `/admin/dashboard/monitoring` | Memeriksa request dan menilai jawaban |
+| `/admin/dashboard/monitoring` | Melihat jumlah pertanyaan per periode, pertanyaan yang gagal atau tidak terjawab, bagian panduan yang paling sering dirujuk, dan sebaran per panduan |
 | `/admin/dashboard/evaluations` | Memilih kasus dan melihat riwayat batch |
 | `/admin/dashboard/evaluations/<RUN_ID>` | Membaca progres, temuan, dan rekomendasi batch |
 

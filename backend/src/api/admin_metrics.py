@@ -22,8 +22,11 @@ FETCH_SIZE = 1000  # Supabase mengirim paling banyak 1000 baris per permintaan.
 TOP_SECTIONS = 10
 FAILURE_KINDS = ("quota", "model", "retrieval", "timeout", "other")
 KIND_FIELDS = "status,error_source,error_type,http_status,is_no_relevant_doc"
-# Bermasalah = gagal diproses, atau berhasil diproses tetapi panduan tidak memuat jawabannya.
-PROBLEM_FILTER = "status.neq.success,is_no_relevant_doc.is.true"
+# Permintaan yang ditolak sebelum diproses (belum masuk, bukan admin, masukan tidak valid:
+# HTTP 4xx) bukan pertanyaan gagal, jadi tidak ikut dihitung di mana pun.
+# Bermasalah = kuota habis, galat saat diproses, atau panduan tidak memuat jawabannya.
+REAL_ERROR = "and(status.eq.error,or(http_status.is.null,http_status.gte.500))"
+PROBLEM_FILTER = f"status.eq.quota_rejected,is_no_relevant_doc.is.true,{REAL_ERROR}"
 
 router = APIRouter(
     prefix="/admin/metrics",
@@ -78,7 +81,7 @@ def list_problems(start: date, end: date, offset: int = Query(0, ge=0)):
 @router.get("/top-sections")
 def get_top_sections(start: date, end: date):
     """Bagian panduan yang paling sering dipakai menjawab, dan yang belum pernah dipakai."""
-    rows = period_rows(start, end, "retrieved_parent_ids")
+    rows = period_rows(start, end, "status,http_status,retrieved_parent_ids")
     # Satu pertanyaan dihitung sekali per bagian walau bagian itu muncul berulang.
     counts = Counter(
         parent_id for row in rows for parent_id in set(row["retrieved_parent_ids"] or []) if parent_id
@@ -95,7 +98,7 @@ def get_top_sections(start: date, end: date):
 @router.get("/domains")
 def get_domains(start: date, end: date):
     """Jumlah pertanyaan per panduan yang terdeteksi (termasuk yang di luar cakupan)."""
-    rows = period_rows(start, end, "domain_detected")
+    rows = period_rows(start, end, "status,http_status,domain_detected")
     counts = Counter(row["domain_detected"] or "NONE" for row in rows)
     return {"data": [{"domain": domain, "count": count} for domain, count in counts.most_common()]}
 
@@ -113,8 +116,13 @@ def get_request_detail(request_id: str):
 
 
 def period_rows(start: date, end: date, fields: str) -> list[dict]:
-    """Semua pertanyaan pada periode, hanya kolom yang diminta."""
-    return all_rows(lambda: period_query(start, end, fields).order("created_at").order("request_id"))
+    """Semua pertanyaan pada periode, tanpa permintaan yang ditolak. `fields` wajib memuat
+    `status` dan `http_status`, karena keduanya dipakai untuk mengenali penolakan."""
+    rows = all_rows(
+        lambda: period_query(start, end, fields)
+        .order("created_at").order("request_id")
+    )
+    return [row for row in rows if not is_rejected(row)]
 
 
 def period_query(start: date, end: date, fields: str):
@@ -136,6 +144,11 @@ def all_rows(make_query) -> list[dict]:
         rows += page
         if len(page) < FETCH_SIZE:
             return rows
+
+
+def is_rejected(row: dict) -> bool:
+    """Benar bila permintaan ditolak sebelum diproses (galat HTTP 4xx selain kuota)."""
+    return row["status"] == "error" and 400 <= (row["http_status"] or 0) < 500
 
 
 def problem_kind(row: dict) -> str | None:

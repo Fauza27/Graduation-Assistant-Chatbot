@@ -62,12 +62,16 @@ def test_summary_counts_each_failure_cause_and_unanswered(database):
         question(total_ms=4000),
         question(total_ms=9000, is_no_relevant_doc=True),
         question(status="quota_rejected", http_status=429, total_ms=5),
-        question(status="error", error_source="openai", total_ms=100),
-        question(status="error", error_source="retrieval", total_ms=100),
-        question(status="error", error_source="supabase", total_ms=100),
-        question(status="error", error_source="timeout", total_ms=100),
-        question(status="error", error_source="openai", error_type="APITimeoutError"),
-        question(status="error", error_source="validation", total_ms=1),
+        question(status="error", error_source="openai", http_status=502, total_ms=100),
+        question(status="error", error_source="retrieval", http_status=None, total_ms=100),
+        question(status="error", error_source="supabase", http_status=500, total_ms=100),
+        question(status="error", error_source="timeout", http_status=504, total_ms=100),
+        question(status="error", error_source="openai", error_type="APITimeoutError", http_status=None),
+        question(status="error", error_source="unknown", error_type="RuntimeError", http_status=None),
+        # Ditolak sebelum diproses: bukan pertanyaan gagal, tidak ikut dihitung sama sekali.
+        question(status="error", error_source="authentication", http_status=401),
+        question(status="error", error_source="channel_restriction", http_status=403),
+        question(status="error", error_source="validation", http_status=422),
     ]
 
     data = admin_metrics.get_summary(START, END)["data"]
@@ -115,7 +119,7 @@ def test_problems_are_filtered_in_the_database_and_paged(database, monkeypatch):
     database.tables["request_metrics"] = [
         question(request_id="a", status="quota_rejected"),
         question(request_id="b", is_no_relevant_doc=True),
-        question(request_id="c", status="error", error_source="openai"),
+        question(request_id="c", status="error", error_source="openai", http_status=502),
     ]
 
     first = admin_metrics.list_problems(START, END, offset=0)
@@ -162,6 +166,7 @@ def test_domains_are_counted_most_frequent_first(database):
         question(domain_detected=None),
         question(domain_detected="PI"),
         question(domain_detected="UNKNOWN"),
+        question(domain_detected=None, status="error", http_status=401),  # ditolak, tidak dihitung
     ]
 
     assert admin_metrics.get_domains(START, END)["data"] == [
@@ -180,6 +185,16 @@ def test_request_detail_returns_the_row_or_404(database):
     with pytest.raises(HTTPException) as error:
         admin_metrics.get_request_detail("tidak-ada")
     assert error.value.status_code == 404
+
+
+def test_problem_filter_keeps_real_errors_and_drops_rejections():
+    assert admin_metrics.PROBLEM_FILTER == (
+        "status.eq.quota_rejected,is_no_relevant_doc.is.true,"
+        "and(status.eq.error,or(http_status.is.null,http_status.gte.500))"
+    )
+    assert admin_metrics.is_rejected(question(status="error", http_status=403))
+    assert not admin_metrics.is_rejected(question(status="quota_rejected", http_status=429))
+    assert not admin_metrics.is_rejected(question(status="error", http_status=None))
 
 
 def test_every_monitoring_endpoint_requires_an_admin():
