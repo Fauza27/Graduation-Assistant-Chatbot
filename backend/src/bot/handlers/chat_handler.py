@@ -1,7 +1,5 @@
 import asyncio
 import html
-from datetime import datetime
-from functools import lru_cache
 from loguru import logger
 
 from telegram import Update
@@ -31,28 +29,14 @@ async def handle_text_chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
     chat_id = update.effective_chat.id
     user_id = str(update.effective_user.id)
-    settings = get_settings()
 
     # G1/G4/G6: `question` (variabel `text`, sudah divalidasi non-kosong di
     # baris sebelum blok ini) diisi di sini — titik paling awal yang mungkin.
-    collector = new_collector(session_id=user_id, channel="telegram", question=text)
+    new_collector(session_id=user_id, channel="telegram", question=text)
     start_stage("validation")
     end_stage()
 
-    # Cek limit harian sebelum memproses pertanyaan.
-    # Supabase client adalah sync, jalankan di thread pool agar event loop tidak terblokir.
-    has_quota = await asyncio.to_thread(check_and_update_quota, user_id)
-    if not has_quota:
-        await asyncio.to_thread(
-            persist_quota_rejection,
-            session_id=user_id,
-            channel="telegram",
-            mahasiswa_id=None,
-        )
-        await update.message.reply_text(
-            messages.DAILY_LIMIT_REACHED.format(limit=settings.RATE_LIMIT_REQUESTS),
-            parse_mode=ParseMode.HTML,
-        )
+    if not await _has_daily_quota(update, user_id):
         return
 
     loading_message = None
@@ -65,33 +49,11 @@ async def handle_text_chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             parse_mode=ParseMode.HTML,
         )
 
-        username = update.effective_user.username or update.effective_user.full_name or "Unknown"
-        response = await asyncio.to_thread(
-            chat,
-            query=text,
-            session_id=user_id,
-            username=username,
-            channel="telegram",
-            mahasiswa_id=None
-        )
-
-        reply_text = (response.get("answer", "")).strip()
-        if not reply_text:
-            reply_text = messages.EMPTY_ANSWER_FALLBACK
-
-        # Escape jawaban agar karakter <, >, & tidak memecah parsing HTML Telegram
-        safe_reply = html.escape(reply_text)
-
-        sources = response.get("sources", [])
-        if sources:
-            source_text = "\n\n📚 Sumber:\n"
-            for s in sources:
-                source_text += _format_source_line(s)
-            safe_reply += source_text
+        response = await _ask_chatbot(update, text, user_id)
 
         # Update pesan loading dengan jawaban akhir
         await loading_message.edit_text(
-            f"🤖 {safe_reply}",
+            f"🤖 {_format_reply(response)}",
             parse_mode=ParseMode.HTML,
         )
 
@@ -99,19 +61,61 @@ async def handle_text_chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         if num_docs > 0:
             logger.info(f"Chat response sent to user {user_id}, used {num_docs} documents")
 
-
-
     except Exception:
         logger.exception(f"Unexpected error in text chat handler for user {user_id}")
-        error_text = messages.GENERIC_ERROR
+        await _send_error_message(update, loading_message)
 
-        try:
-            if loading_message is not None:
-                await loading_message.edit_text(error_text, parse_mode=ParseMode.HTML)
-            else:
-                await update.message.reply_text(error_text, parse_mode=ParseMode.HTML)
-        except Exception:
-            pass
+
+async def _has_daily_quota(update: Update, user_id: str) -> bool:
+    """Cek limit harian; jika habis, catat penolakan dan beri tahu pengguna."""
+    # Supabase client adalah sync, jalankan di thread pool agar event loop tidak terblokir.
+    has_quota = await asyncio.to_thread(check_and_update_quota, user_id)
+    if has_quota:
+        return True
+
+    await asyncio.to_thread(
+        persist_quota_rejection,
+        session_id=user_id,
+        channel="telegram",
+        mahasiswa_id=None,
+    )
+    await update.message.reply_text(
+        messages.DAILY_LIMIT_REACHED.format(limit=get_settings().RATE_LIMIT_REQUESTS),
+        parse_mode=ParseMode.HTML,
+    )
+    return False
+
+
+async def _ask_chatbot(update: Update, text: str, user_id: str) -> dict:
+    """Jalankan chat() di thread pool dan kembalikan hasilnya."""
+    username = update.effective_user.username or update.effective_user.full_name or "Unknown"
+    return await asyncio.to_thread(
+        chat,
+        query=text,
+        session_id=user_id,
+        username=username,
+        channel="telegram",
+        mahasiswa_id=None
+    )
+
+
+def _format_reply(response: dict) -> str:
+    """Susun teks balasan (jawaban + daftar sumber) yang aman untuk HTML Telegram."""
+    reply_text = (response.get("answer", "")).strip()
+    if not reply_text:
+        reply_text = messages.EMPTY_ANSWER_FALLBACK
+
+    # Escape jawaban agar karakter <, >, & tidak memecah parsing HTML Telegram
+    safe_reply = html.escape(reply_text)
+
+    sources = response.get("sources", [])
+    if sources:
+        source_text = "\n\n📚 Sumber:\n"
+        for s in sources:
+            source_text += _format_source_line(s)
+        safe_reply += source_text
+
+    return safe_reply
 
 
 def _format_source_line(source: dict) -> str:
@@ -129,6 +133,19 @@ def _format_source_line(source: dict) -> str:
     safe_name = html.escape(source_name)
     safe_panduan = html.escape(panduan_type)
     return f"  • {safe_name} (Buku Panduan {safe_panduan})\n"
+
+
+async def _send_error_message(update: Update, loading_message) -> None:
+    """Tampilkan pesan error umum; kegagalan mengirimnya diabaikan."""
+    error_text = messages.GENERIC_ERROR
+
+    try:
+        if loading_message is not None:
+            await loading_message.edit_text(error_text, parse_mode=ParseMode.HTML)
+        else:
+            await update.message.reply_text(error_text, parse_mode=ParseMode.HTML)
+    except Exception:
+        pass
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

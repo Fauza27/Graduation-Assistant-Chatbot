@@ -82,19 +82,9 @@ def chat(
         3. Simpan percakapan ke memory dan database.
         4. Simpan metrik monitoring, lalu kembalikan hasil.
     """
-    if not query or not query.strip():
-        return {
-            "answer": "Pertanyaan tidak boleh kosong.",
-            "num_docs": 0,
-            "error": "empty_query",
-        }
-
-    if not session_id:
-        return {
-            "answer": "Session ID diperlukan.",
-            "num_docs": 0,
-            "error": "missing_session_id",
-        }
+    invalid_input = _reject_invalid_input(query, session_id)
+    if invalid_input:
+        return invalid_input
 
     collector = _prepare_collector(
         query=query,
@@ -109,59 +99,15 @@ def chat(
     logger.info("[session={}] Question: {}", session_id, text_for_log(question))
 
     try:
-        # Langkah 1: muat memory sesi + susun rencana pertanyaan (QueryPlan)
-        query_plan, memory = _prepare_query_plan_and_memory(
+        return _run_chat_steps(
             question=question,
             session_id=session_id,
-            mahasiswa_id=mahasiswa_id,
-        )
-
-        # Langkah 2: tanya balik, atau cari dokumen lalu buat jawaban
-        retrieval_docs, answer, sources_list = _answer_from_plan(
-            question=question,
-            query_plan=query_plan,
-            memory=memory,
-            session_id=session_id,
-            collector=collector,
-        )
-
-        # Jawaban terlambat (request sudah timeout) tidak boleh disimpan
-        if collector._response_abandoned.is_set():
-            raise RequestDeadlineExceeded("Respons terlambat setelah permintaan berakhir")
-
-        # Langkah 3: simpan percakapan ke memory, database, dan chat_logs
-        _persist_conversation(
-            session_id=session_id,
-            memory=memory,
-            answer=answer,
-            retrieval_docs=retrieval_docs,
-            sources_list=sources_list,
+            username=username,
             channel=channel,
             mahasiswa_id=mahasiswa_id,
-            username=username,
-            question=question,
+            collector=collector,
+            t_start=t_start,
         )
-
-        logger.info(
-            "[session={}] Total process time [⏱️ {:.2f}s]",
-            session_id,
-            time.time() - t_start,
-        )
-
-        collector.status = "success"
-        collector.answer = answer
-        collector.response_sources = sources_list
-        if channel == "website":
-            collector.http_status = 200
-        persist_metrics(collector)
-
-        return {
-            "request_id": collector.request_id,
-            "answer": answer,
-            "num_docs": len(retrieval_docs),
-            "rewrite_method": query_plan.rewrite_method.value,
-            "sources": sources_list,
-        }
 
     except SessionAccessError:
         # Re-raise SessionAccessError to let global handler convert to HTTP 403
@@ -178,22 +124,31 @@ def chat(
         )
 
         _persist_error_metrics(collector, exc)
-
-        return {
-            "request_id": collector.request_id,
-            "answer": (
-                "Maaf, terjadi kesalahan saat memproses pertanyaan Anda. "
-                "Silakan coba lagi atau hubungi administrator jika masalah berlanjut."
-            ),
-            "num_docs": 0,
-            "error": str(exc),
-            "error_type": type(exc).__name__,
-        }
+        return _generic_error_result(collector, exc)
 
     finally:
         # Bersihkan collector dari ContextVar di akhir request supaya tidak
         # "nyangkut" di thread pool yang memakai thread reuse lintas request.
         clear_current()
+
+
+def _reject_invalid_input(query: str, session_id: str) -> Optional[Dict[str, Any]]:
+    """Kembalikan hasil error jika pertanyaan kosong atau session_id tidak ada."""
+    if not query or not query.strip():
+        return {
+            "answer": "Pertanyaan tidak boleh kosong.",
+            "num_docs": 0,
+            "error": "empty_query",
+        }
+
+    if not session_id:
+        return {
+            "answer": "Session ID diperlukan.",
+            "num_docs": 0,
+            "error": "missing_session_id",
+        }
+
+    return None
 
 
 def _prepare_collector(
@@ -224,6 +179,66 @@ def _prepare_collector(
     collector.question = collector.question or query.strip()
     collector.username = username
     return collector
+
+
+def _run_chat_steps(
+    question: str,
+    session_id: str,
+    username: str,
+    channel: str,
+    mahasiswa_id: Optional[str],
+    collector: Any,
+    t_start: float,
+) -> Dict[str, Any]:
+    """Jalankan langkah 1-4 dari chat() untuk satu pertanyaan yang sudah valid."""
+    # Langkah 1: muat memory sesi + susun rencana pertanyaan (QueryPlan)
+    query_plan, memory = _prepare_query_plan_and_memory(
+        question=question,
+        session_id=session_id,
+        mahasiswa_id=mahasiswa_id,
+    )
+
+    # Langkah 2: tanya balik, atau cari dokumen lalu buat jawaban
+    retrieval_docs, answer, sources_list = _answer_from_plan(
+        question=question,
+        query_plan=query_plan,
+        memory=memory,
+        session_id=session_id,
+        collector=collector,
+    )
+
+    # Jawaban terlambat (request sudah timeout) tidak boleh disimpan
+    if collector._response_abandoned.is_set():
+        raise RequestDeadlineExceeded("Respons terlambat setelah permintaan berakhir")
+
+    # Langkah 3: simpan percakapan ke memory, database, dan chat_logs
+    _persist_conversation(
+        session_id=session_id,
+        memory=memory,
+        answer=answer,
+        retrieval_docs=retrieval_docs,
+        sources_list=sources_list,
+        channel=channel,
+        mahasiswa_id=mahasiswa_id,
+        username=username,
+        question=question,
+    )
+
+    logger.info(
+        "[session={}] Total process time [⏱️ {:.2f}s]",
+        session_id,
+        time.time() - t_start,
+    )
+
+    # Langkah 4: simpan metrik monitoring, lalu kembalikan hasil
+    _record_success_metrics(collector, answer, sources_list, channel)
+    return {
+        "request_id": collector.request_id,
+        "answer": answer,
+        "num_docs": len(retrieval_docs),
+        "rewrite_method": query_plan.rewrite_method.value,
+        "sources": sources_list,
+    }
 
 
 def _prepare_query_plan_and_memory(
@@ -563,6 +578,21 @@ def _save_memory_if_needed(
         raise SupabaseServiceError("Penyimpanan sesi tidak tersedia") from exc
 
 
+def _record_success_metrics(
+    collector: Any,
+    answer: str,
+    sources_list: list[dict],
+    channel: str,
+) -> None:
+    """Tandai request berhasil di collector, lalu simpan metriknya."""
+    collector.status = "success"
+    collector.answer = answer
+    collector.response_sources = sources_list
+    if channel == "website":
+        collector.http_status = 200
+    persist_metrics(collector)
+
+
 def _persist_error_metrics(collector: Any, exc: Exception) -> None:
     """Classify and persist a failed request consistently."""
     error_source, error_type = classify_exception(exc)
@@ -575,6 +605,20 @@ def _persist_error_metrics(collector: Any, exc: Exception) -> None:
         elif isinstance(exc, (RetrievalError, OpenAIServiceError, SupabaseServiceError)):
             collector.http_status = 503
     persist_metrics(collector)
+
+
+def _generic_error_result(collector: Any, exc: Exception) -> Dict[str, Any]:
+    """Hasil untuk error tak terduga: pesan umum untuk pengguna + jenis error."""
+    return {
+        "request_id": collector.request_id,
+        "answer": (
+            "Maaf, terjadi kesalahan saat memproses pertanyaan Anda. "
+            "Silakan coba lagi atau hubungi administrator jika masalah berlanjut."
+        ),
+        "num_docs": 0,
+        "error": str(exc),
+        "error_type": type(exc).__name__,
+    }
 
 
 def preload_models() -> None:
