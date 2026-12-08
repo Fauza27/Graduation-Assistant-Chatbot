@@ -14,7 +14,6 @@ import type { RequestDetail } from '@/lib/monitoringTypes';
 import { PIPELINE_STAGE_KEYS, STAGE_LABELS } from '@/lib/monitoringTypes';
 import {
   deriveDisplayStatus,
-  deriveErrorDetail,
   formatErrorSource,
   STATUS_BADGE_CLASS,
   STATUS_LABEL,
@@ -25,7 +24,7 @@ import {
   fmtUsd,
   fmtThousand,
 } from '@/lib/monitoringUtils';
-import HBarList from './charts/HBarList';
+import HBarList from './HBarList';
 
 export default function QueryDetailModal({
   requestId,
@@ -56,7 +55,7 @@ export default function QueryDetailModal({
             error:
               error instanceof Error
                 ? error.message
-                : 'Gagal memuat detail request.',
+                : 'Gagal memuat rincian pertanyaan.',
           });
       });
     return () => {
@@ -71,10 +70,10 @@ export default function QueryDetailModal({
   const dstatus = data ? deriveDisplayStatus(data) : null;
 
   return (
-    <Dialog title="Detail request" onClose={onClose} wide>
+    <Dialog title="Rincian pertanyaan" onClose={onClose} wide>
       <p className="atable-mono">{requestId}</p>
       <div className="modal-body-scroll">
-        {loading && <div className="modal-loading">Memuat detail…</div>}
+        {loading && <div className="modal-loading">Memuat rincian…</div>}
         {error && <div className="modal-error">{error}</div>}
 
         {data && dstatus && (
@@ -103,27 +102,27 @@ export default function QueryDetailModal({
                 </span>
               </div>
               <div className="info-field">
-                <span className="info-label">Channel</span>
+                <span className="info-label">Kanal</span>
                 <span className="info-value">
                   {formatChannel(data.channel)}
                 </span>
               </div>
               <div className="info-field">
-                <span className="info-label">Domain</span>
+                <span className="info-label">Panduan</span>
                 <span className="info-value">
                   {formatDomain(data.domain_detected)}
                 </span>
               </div>
               <div className="info-field">
                 <span className="info-label">
-                  <Clock style={{ width: 13, height: 13 }} /> Waktu
+                  <Clock style={{ width: 13, height: 13 }} /> Waktu (WITA)
                 </span>
                 <span className="info-value">
                   {fmtDateTime(data.created_at)}
                 </span>
               </div>
               <div className="info-field">
-                <span className="info-label">Total Latency</span>
+                <span className="info-label">Lama proses</span>
                 <span className="info-value">{fmtMs(data.total_ms)}</span>
               </div>
             </div>
@@ -134,9 +133,9 @@ export default function QueryDetailModal({
                 <div className="deb-title">
                   {formatErrorSource(data.error_source)}
                 </div>
-                <div className="deb-detail">
-                  {deriveErrorDetail(data.error_source, data.error_type)}
-                </div>
+                {data.error_type && (
+                  <div className="deb-detail">{data.error_type}</div>
+                )}
                 {data.openai_retry_count > 0 && (
                   <div className="deb-retry">
                     Retry OpenAI: {data.openai_retry_count}x sebelum gagal

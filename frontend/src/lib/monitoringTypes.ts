@@ -1,12 +1,54 @@
-// Tipe data untuk fitur Monitoring admin panel.
-// Field-field ini disalin PERSIS dari skema `request_metrics` dan view-view
-// agregasi di backend (lihat backend/scripts/supabase_migration_observability*.sql
-// dan backend/src/api/admin_metrics.py) — bukan tebakan.
+// Bentuk data halaman Monitoring admin, mengikuti backend/src/api/admin_metrics.py.
 
-export type Channel = 'website' | 'telegram' | 'unknown';
-export type RequestStatus = 'success' | 'error' | 'quota_rejected';
-export type ErrorSource = 'openai' | 'supabase' | 'validation' | 'rate_limit' | 'unknown' | null;
-export type Domain = 'PI' | 'KKP' | 'SKRIPSI' | 'NON_SKRIPSI' | 'UNKNOWN' | null;
+/** Rentang tanggal WITA, format YYYY-MM-DD, kedua ujung ikut dihitung. */
+export interface Period {
+  start: string;
+  end: string;
+}
+
+export type FailureKind = 'quota' | 'model' | 'retrieval' | 'timeout' | 'other';
+export type ProblemKind = FailureKind | 'unanswered';
+
+export interface Summary {
+  total: number;
+  failed: Record<FailureKind, number>;
+  unanswered: number;
+  median_ms: number | null;
+}
+
+export interface Problem {
+  request_id: string;
+  created_at: string;
+  channel: string;
+  question: string | null;
+  kind: ProblemKind;
+}
+
+export interface ProblemPage {
+  data: Problem[];
+  next_offset: number | null;
+}
+
+/** Satu bagian panduan. `title` kosong bila bagiannya sudah dihapus dari basis pengetahuan. */
+export interface Section {
+  parent_id: string;
+  title?: string;
+  section?: string;
+  domain?: string;
+}
+
+export interface TopSections {
+  top: (Section & { count: number })[];
+  never_retrieved: Section[];
+  total_sections: number;
+}
+
+export interface DomainCount {
+  domain: string;
+  count: number;
+}
+
+// ---- Rincian satu pertanyaan (kolom request_metrics yang ditampilkan) ----
 
 export const PIPELINE_STAGE_KEYS = [
   'stage_validation_ms',
@@ -32,36 +74,6 @@ export const STAGE_LABELS: Record<StageKey, string> = {
   stage_db_save_ms: 'DB Save',
 };
 
-// ---- Baris mentah dari /admin/metrics/query-log dan /admin/metrics/request/{id} ----
-export interface QueryLogRow {
-  request_id: string;
-  created_at: string;
-  session_id: string | null;
-  mahasiswa_id: string | null;
-  username: string | null;
-  channel: Channel;
-  question: string | null;
-  domain_detected: Domain;
-  status: RequestStatus;
-  error_source: ErrorSource;
-  error_type: string | null;
-  total_ms: number | null;
-  stage_validation_ms: number | null;
-  stage_session_load_ms: number | null;
-  stage_reformulation_ms: number | null;
-  stage_embedding_ms: number | null;
-  stage_retrieval_ms: number | null;
-  stage_reranking_ms: number | null;
-  stage_parent_assembly_ms: number | null;
-  stage_generation_ms: number | null;
-  stage_db_save_ms: number | null;
-  num_docs_retrieved: number | null;
-  num_docs_after_rerank: number | null;
-  top_cross_encoder_score: number | null;
-  avg_cross_encoder_score: number | null;
-  is_no_relevant_doc: boolean;
-}
-
 export interface RetrievalDetailItem {
   parent_id: string;
   title: string;
@@ -69,70 +81,23 @@ export interface RetrievalDetailItem {
   accepted: boolean;
 }
 
-// Response penuh dari /admin/metrics/request/{id} — semua kolom request_metrics
-export interface RequestDetail extends QueryLogRow {
-  http_status: number | null;
-  retrieved_parent_ids: string[] | null;
-  rewrite_method: string | null;
+export interface RequestDetail extends Record<StageKey, number | null> {
+  request_id: string;
+  created_at: string;
+  session_id: string | null;
+  username: string | null;
+  channel: string;
+  question: string | null;
+  domain_detected: string | null;
+  status: 'success' | 'error' | 'quota_rejected';
+  error_source: string | null;
+  error_type: string | null;
+  total_ms: number | null;
+  is_no_relevant_doc: boolean;
   input_tokens: number | null;
   output_tokens: number | null;
-  embedding_tokens: number | null;
   llm_cost_usd: number | null;
   embedding_cost_usd: number | null;
   openai_retry_count: number;
   retrieval_detail: RetrievalDetailItem[] | null;
-}
-
-// ---- Hasil view agregasi (semua di-select("*") dari view Postgres) ----
-export interface LatencyHourlyRow {
-  bucket: string;
-  channel: Channel;
-  total_requests: number;
-  p50_ms: number | null;
-  p95_ms: number | null;
-  p99_ms: number | null;
-  avg_ms: number | null;
-}
-
-export interface StageBreakdownDailyRow {
-  day: string;
-  avg_validation_ms: number | null;
-  avg_session_load_ms: number | null;
-  avg_reformulation_ms: number | null;
-  avg_embedding_ms: number | null;
-  avg_retrieval_ms: number | null;
-  avg_reranking_ms: number | null;
-  avg_parent_assembly_ms: number | null;
-  avg_generation_ms: number | null;
-  avg_db_save_ms: number | null;
-}
-
-export interface ErrorStatsDailyRow {
-  day: string;
-  total_requests: number;
-  error_count: number;
-  quota_rejected_count: number;
-  error_rate_pct: number;
-  quota_rejection_rate_pct: number;
-}
-
-export interface ErrorBreakdownDailyRow {
-  day: string;
-  error_source: string;
-  error_count: number;
-}
-
-export interface OpenAIRetryStatsDailyRow {
-  day: string;
-  avg_retry_per_request: number;
-  pct_requests_with_retry: number;
-}
-
-export interface SystemOverview {
-  period_days: number;
-  total_requests: number;
-  success_rate_pct: number;
-  avg_latency_ms: number;
-  total_cost_usd: number;
-  active_users: number;
 }
