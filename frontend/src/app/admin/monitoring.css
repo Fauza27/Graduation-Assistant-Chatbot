@@ -17,6 +17,7 @@
   border: 1px solid var(--gray-200); border-radius: 10px; padding: 7px 10px;
   font-size: 13px; color: var(--gray-700); background: var(--white);
 }
+.mon-toolbar .mon-id-input { width: min(100%, 340px); font-family: var(--font-mono, monospace); }
 
 /* ---- Kartu angka ---- */
 .astat-grid {

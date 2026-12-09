@@ -102,6 +102,7 @@ export default function MonitoringPage() {
         <>
           <SummaryCards summary={report.summary} />
           <ProblemTable page={report.problems} onOpen={setDetailId} onMore={loadMoreProblems} />
+          <RequestLookup onOpen={setDetailId} />
           <div className="apanel-row">
             <TopSectionsPanel sections={report.sections} />
             <DomainsPanel domains={report.domains} total={report.summary.total} />
@@ -173,6 +174,33 @@ function ProblemTable({ page, onOpen, onMore }: {
       {page.next_offset !== null && (
         <button type="button" className="atable-more-link" onClick={onMore}>Muat pertanyaan berikutnya</button>
       )}
+    </section>
+  );
+}
+
+/** Membuka rincian satu permintaan dari ID-nya, termasuk permintaan yang berhasil. */
+function RequestLookup({ onOpen }: { onOpen: (requestId: string) => void }) {
+  const [requestId, setRequestId] = useState('');
+
+  function open(event: FormEvent) {
+    event.preventDefault();
+    onOpen(requestId.trim());
+  }
+
+  return (
+    <section className="apanel mon-section">
+      <h3>Telusuri satu permintaan</h3>
+      <p className="apanel-desc">
+        Masukkan ID permintaan untuk melihat status dan lama pemrosesannya, termasuk permintaan yang berhasil.
+      </p>
+      <form className="mon-toolbar" onSubmit={open}>
+        <label>ID permintaan
+          <input className="mon-id-input" required value={requestId} placeholder="contoh: 3b661416-ad01-4b88-940e-bc100bb3ae5f"
+            pattern="\s*[0-9a-fA-F-]{36}\s*" title="ID permintaan terdiri atas 36 karakter"
+            onChange={(event) => setRequestId(event.target.value)} />
+        </label>
+        <button className="btn btn-outline">Buka rincian</button>
+      </form>
     </section>
   );
 }
