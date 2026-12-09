@@ -97,3 +97,18 @@ export const MONITORING_START = '2026-11-09';
 
 /** Tanggal WITA (YYYY-MM-DD) untuk `daysAgo` hari yang lalu; 0 = hari ini. */
 export const witaDay = (daysAgo = 0) => witaDate.format(new Date(Date.now() - daysAgo * 86_400_000));
+
+const REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** ID permintaan yang diketik admin; null bila bentuknya bukan ID permintaan. */
+export function parseRequestId(input: string): string | null {
+  const requestId = input.trim().toLowerCase();
+  return REQUEST_ID_PATTERN.test(requestId) ? requestId : null;
+}
+
+/** Pesan galat jendela rincian dalam bahasa yang dipahami admin. */
+export function describeDetailError(message: string): string {
+  return message === 'request_id tidak ditemukan'
+    ? 'Permintaan dengan ID tersebut tidak ditemukan.'
+    : message;
+}

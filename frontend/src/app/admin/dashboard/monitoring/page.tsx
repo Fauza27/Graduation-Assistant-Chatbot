@@ -10,7 +10,7 @@ import type {
   DomainCount, FailureKind, Period, ProblemPage, Section, Summary, TopSections,
 } from '@/lib/monitoringTypes';
 import {
-  fmtDateTime, fmtSeconds, fmtThousand, formatChannel, formatDomain, KIND_LABELS, MONITORING_START, witaDay,
+  fmtDateTime, fmtSeconds, fmtThousand, formatChannel, formatDomain, KIND_LABELS, MONITORING_START, parseRequestId, witaDay,
 } from '@/lib/monitoringUtils';
 import HBarList from '@/components/monitoring/HBarList';
 import QueryDetailModal from '@/components/monitoring/QueryDetailModal';
@@ -102,6 +102,7 @@ export default function MonitoringPage() {
         <>
           <SummaryCards summary={report.summary} />
           <ProblemTable page={report.problems} onOpen={setDetailId} onMore={loadMoreProblems} />
+          <RequestLookup onOpen={setDetailId} />
           <div className="apanel-row">
             <TopSectionsPanel sections={report.sections} />
             <DomainsPanel domains={report.domains} total={report.summary.total} />
@@ -172,6 +173,40 @@ function ProblemTable({ page, onOpen, onMore }: {
       )}
       {page.next_offset !== null && (
         <button type="button" className="atable-more-link" onClick={onMore}>Muat pertanyaan berikutnya</button>
+      )}
+    </section>
+  );
+}
+
+/** Membuka rincian satu permintaan dari ID-nya, termasuk permintaan yang berhasil. */
+function RequestLookup({ onOpen }: { onOpen: (requestId: string) => void }) {
+  const [input, setInput] = useState('');
+  const [invalid, setInvalid] = useState(false);
+
+  function open(event: FormEvent) {
+    event.preventDefault();
+    const requestId = parseRequestId(input);
+    setInvalid(!requestId);
+    if (requestId) onOpen(requestId);
+  }
+
+  return (
+    <section className="apanel mon-section">
+      <h3>Telusuri satu permintaan</h3>
+      <p className="apanel-desc">
+        Masukkan ID permintaan untuk melihat status dan lama pemrosesannya, termasuk permintaan yang berhasil.
+      </p>
+      <form className="mon-toolbar" onSubmit={open}>
+        <label>ID permintaan
+          <input className="mon-id-input" value={input} placeholder="contoh: 3b661416-ad01-4b88-940e-bc100bb3ae5f"
+            aria-invalid={invalid} onChange={(event) => setInput(event.target.value)} />
+        </label>
+        <button className="btn btn-outline">Buka rincian</button>
+      </form>
+      {invalid && (
+        <p className="mon-input-error" role="alert">
+          ID permintaan tidak valid. Salin ID lengkapnya (36 karakter), misalnya dari jendela rincian atau log layanan.
+        </p>
       )}
     </section>
   );
