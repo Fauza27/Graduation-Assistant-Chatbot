@@ -3,14 +3,14 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
-  CircleHelp, Clock, FileSearch, Hourglass, MessagesSquare, ServerCrash, Timer, TriangleAlert,
+  CircleHelp, Clock, Database, FileSearch, Hourglass, MessagesSquare, ServerCrash, Timer, TriangleAlert,
 } from 'lucide-react';
 import { getDomains, getProblems, getSummary, getTopSections } from '@/lib/monitoringApi';
 import type {
   DomainCount, FailureKind, Period, ProblemPage, Section, Summary, TopSections,
 } from '@/lib/monitoringTypes';
 import {
-  fmtDateTime, fmtSeconds, fmtThousand, formatChannel, formatDomain, KIND_LABELS, MONITORING_START, parseRequestId, witaDay,
+  fmtDateTime, fmtSeconds, fmtThousand, formatChannel, formatDomain, KIND_HINTS, KIND_LABELS, MONITORING_START, witaDay,
 } from '@/lib/monitoringUtils';
 import HBarList from '@/components/monitoring/HBarList';
 import QueryDetailModal from '@/components/monitoring/QueryDetailModal';
@@ -28,6 +28,7 @@ const FAILURE_CARDS = [
   { kind: 'quota', icon: Hourglass },
   { kind: 'model', icon: ServerCrash },
   { kind: 'retrieval', icon: FileSearch },
+  { kind: 'database', icon: Database },
   { kind: 'timeout', icon: Timer },
   { kind: 'other', icon: TriangleAlert },
 ] as const satisfies readonly { kind: FailureKind; icon: unknown }[];
@@ -102,7 +103,6 @@ export default function MonitoringPage() {
         <>
           <SummaryCards summary={report.summary} />
           <ProblemTable page={report.problems} onOpen={setDetailId} onMore={loadMoreProblems} />
-          <RequestLookup onOpen={setDetailId} />
           <div className="apanel-row">
             <TopSectionsPanel sections={report.sections} />
             <DomainsPanel domains={report.domains} total={report.summary.total} />
@@ -123,12 +123,12 @@ function SummaryCards({ summary }: { summary: Summary }) {
     <div className="astat-grid">
       <StatCard label="Total pertanyaan" value={fmtThousand(summary.total)} icon={MessagesSquare} />
       {FAILURE_CARDS.map(({ kind, icon }) => (
-        <StatCard key={kind} label={`Gagal: ${KIND_LABELS[kind].toLowerCase()}`} icon={icon} color="coral"
-          value={fmtThousand(summary.failed[kind])} note={share(summary.failed[kind])}
-          warn={summary.failed[kind] > 0} />
+        <StatCard key={kind} label={KIND_LABELS[kind]}
+          icon={icon} color="coral" value={fmtThousand(summary.failed[kind])} note={share(summary.failed[kind])}
+          hint={KIND_HINTS[kind]} warn={summary.failed[kind] > 0} />
       ))}
-      <StatCard label="Tidak terjawab" value={fmtThousand(summary.unanswered)} icon={CircleHelp} color="amber"
-        note={share(summary.unanswered)} />
+      <StatCard label={KIND_LABELS.unanswered} value={fmtThousand(summary.unanswered)} icon={CircleHelp} color="amber"
+        note={share(summary.unanswered)} hint={KIND_HINTS.unanswered} />
       <StatCard label="Median waktu jawab" value={fmtSeconds(summary.median_ms)} icon={Clock} color="teal"
         note="dari pertanyaan yang berhasil diproses" />
     </div>
@@ -173,40 +173,6 @@ function ProblemTable({ page, onOpen, onMore }: {
       )}
       {page.next_offset !== null && (
         <button type="button" className="atable-more-link" onClick={onMore}>Muat pertanyaan berikutnya</button>
-      )}
-    </section>
-  );
-}
-
-/** Membuka rincian satu permintaan dari ID-nya, termasuk permintaan yang berhasil. */
-function RequestLookup({ onOpen }: { onOpen: (requestId: string) => void }) {
-  const [input, setInput] = useState('');
-  const [invalid, setInvalid] = useState(false);
-
-  function open(event: FormEvent) {
-    event.preventDefault();
-    const requestId = parseRequestId(input);
-    setInvalid(!requestId);
-    if (requestId) onOpen(requestId);
-  }
-
-  return (
-    <section className="apanel mon-section">
-      <h3>Telusuri satu permintaan</h3>
-      <p className="apanel-desc">
-        Masukkan ID permintaan untuk melihat status dan lama pemrosesannya, termasuk permintaan yang berhasil.
-      </p>
-      <form className="mon-toolbar" onSubmit={open}>
-        <label>ID permintaan
-          <input className="mon-id-input" value={input} placeholder="contoh: 3b661416-ad01-4b88-940e-bc100bb3ae5f"
-            aria-invalid={invalid} onChange={(event) => setInput(event.target.value)} />
-        </label>
-        <button className="btn btn-outline">Buka rincian</button>
-      </form>
-      {invalid && (
-        <p className="mon-input-error" role="alert">
-          ID permintaan tidak valid. Salin ID lengkapnya (36 karakter), misalnya dari jendela rincian atau log layanan.
-        </p>
       )}
     </section>
   );

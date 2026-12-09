@@ -6,7 +6,7 @@ export interface Period {
   end: string;
 }
 
-export type FailureKind = 'quota' | 'model' | 'retrieval' | 'timeout' | 'other';
+export type FailureKind = 'quota' | 'model' | 'retrieval' | 'database' | 'timeout' | 'other';
 export type ProblemKind = FailureKind | 'unanswered';
 
 export interface Summary {

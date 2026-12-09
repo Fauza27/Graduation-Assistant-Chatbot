@@ -24,7 +24,7 @@ MONITORING_START = date(2026, 11, 9)
 PAGE_SIZE = 50
 FETCH_SIZE = 1000  # Supabase mengirim paling banyak 1000 baris per permintaan.
 TOP_SECTIONS = 10
-FAILURE_KINDS = ("quota", "model", "retrieval", "timeout", "other")
+FAILURE_KINDS = ("quota", "model", "retrieval", "database", "timeout", "other")
 # Kolom yang selalu diambil: untuk mengenali pertanyaan pengujian dan permintaan yang ditolak.
 BASE_FIELDS = "request_id,status,http_status"
 KIND_FIELDS = "error_source,error_type,is_no_relevant_doc"
@@ -171,8 +171,12 @@ def problem_kind(row: dict) -> str | None:
             return "timeout"
         if source == "openai":
             return "model"
-        if source in ("retrieval", "supabase"):
+        if source == "retrieval":
             return "retrieval"
+        # Galat Supabase di luar pencarian (sesi, kuota). Galat basis data saat
+        # pencarian sudah dibungkus RetrievalError sehingga tercatat "retrieval".
+        if source == "supabase":
+            return "database"
         return "other"
     return "unanswered" if row["is_no_relevant_doc"] else None
 
