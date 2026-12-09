@@ -10,11 +10,13 @@ interface StatCardProps {
   icon: LucideIcon;
   color?: StatColor;
   note?: string;
+  /** Penjelasan singkat arti angka pada kartu. */
+  hint?: string;
   /** Beri bingkai peringatan, mis. saat jumlah kegagalan lebih dari nol. */
   warn?: boolean;
 }
 
-export default function StatCard({ label, value, icon: Icon, color = 'purple', note, warn }: StatCardProps) {
+export default function StatCard({ label, value, icon: Icon, color = 'purple', note, hint, warn }: StatCardProps) {
   return (
     <div className={`astat-card astat-${color}${warn ? ' astat-sev-warn' : ''}`}>
       <div className="astat-icon">
@@ -24,6 +26,7 @@ export default function StatCard({ label, value, icon: Icon, color = 'purple', n
         <span className="astat-label">{label}</span>
         <span className="astat-value">{value}</span>
         {note && <span className="astat-note">{note}</span>}
+        {hint && <span className="astat-hint">{hint}</span>}
       </div>
     </div>
   );

@@ -4,13 +4,15 @@ import React, { useState } from 'react';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import { ChunkDetail } from '@/lib/adminTypes';
 import { saveChunk, deleteChunk, ChunkSaveResponse } from '@/lib/adminApi';
+import { changedFields, ChunkFields } from '@/lib/chunkDraft';
 import { useAdminStore } from '@/lib/adminStore';
 import ReembedStatusModal from './ReembedStatusModal';
 import DeleteConfirmModal from './DeleteConfirmModal';
 
 interface ChunkEditFormProps {
   chunk: ChunkDetail;
-  onSaved: (result: ChunkSaveResponse) => void;
+  /** Hasil simpan beserta kolom yang baru tersimpan, agar induk ikut memperbarui datanya. */
+  onSaved: (result: ChunkSaveResponse & Partial<ChunkFields>) => void;
   onDeleted?: () => void;
   layout?: 'sidebar' | 'full';
 }
@@ -28,12 +30,14 @@ function ChunkEditFormInternal({ chunk, onSaved, onDeleted, layout = 'sidebar' }
   const [titleDraft, setTitleDraft] = useState(chunk.title);
   const [pagesDraft, setPagesDraft] = useState(chunk.pages);
   const [contentDraft, setContentDraft] = useState(chunk.content);
+  // Versi yang terakhir tersimpan di server. Diperbarui setelah setiap simpan
+  // berhasil, sehingga mengembalikan teks lama tetap terhitung sebagai perubahan.
+  const [saved, setSaved] = useState<ChunkFields>({
+    title: chunk.title, pages: chunk.pages, content: chunk.content,
+  });
 
   const handleSave = async () => {
-    const updates: Partial<{ title: string; pages: string; content: string }> = {};
-    if (titleDraft !== chunk.title) updates.title = titleDraft;
-    if (pagesDraft !== chunk.pages) updates.pages = pagesDraft;
-    if (contentDraft !== chunk.content) updates.content = contentDraft;
+    const updates = changedFields({ title: titleDraft, pages: pagesDraft, content: contentDraft }, saved);
 
     if (Object.keys(updates).length === 0) {
       showToast('Tidak ada perubahan.');
@@ -43,8 +47,9 @@ function ChunkEditFormInternal({ chunk, onSaved, onDeleted, layout = 'sidebar' }
     setIsSaving(true);
     try {
       const result = await saveChunk(chunk.id, updates);
+      setSaved(prev => ({ ...prev, ...updates }));
       patchChunkInTree(chunk.id, { embedding_status: result.embedding_status });
-      onSaved(result);
+      onSaved({ ...result, ...updates });
       showToast(result.message);
     } catch (err: Error | unknown) {
       const errorMessage = err instanceof Error ? err.message : 'Gagal menyimpan.';
@@ -203,7 +208,7 @@ function ChunkEditFormInternal({ chunk, onSaved, onDeleted, layout = 'sidebar' }
           childId={chunk.id}
           onDone={(finalStatus) => {
             patchChunkInTree(chunk.id, { embedding_status: finalStatus });
-            onSaved({ ...chunk, embedding_status: finalStatus, message: '', content_changed: false });
+            onSaved({ ...saved, embedding_status: finalStatus, message: '', content_changed: false });
           }}
           onClose={() => setShowReembedModal(false)}
         />

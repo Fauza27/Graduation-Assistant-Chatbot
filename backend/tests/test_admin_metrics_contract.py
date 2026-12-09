@@ -77,7 +77,7 @@ def test_summary_counts_each_failure_cause_and_unanswered(database):
     data = admin_metrics.get_summary(START, END)["data"]
 
     assert data["total"] == 10
-    assert data["failed"] == {"quota": 1, "model": 1, "retrieval": 2, "timeout": 2, "other": 1}
+    assert data["failed"] == {"quota": 1, "model": 1, "retrieval": 1, "database": 1, "timeout": 2, "other": 1}
     assert data["unanswered"] == 1
     assert data["median_ms"] == 4000  # hanya dari tiga pertanyaan yang berhasil diproses
 
@@ -87,7 +87,7 @@ def test_summary_of_empty_period_has_no_median(database):
 
     assert data == {
         "total": 0,
-        "failed": {"quota": 0, "model": 0, "retrieval": 0, "timeout": 0, "other": 0},
+        "failed": {"quota": 0, "model": 0, "retrieval": 0, "database": 0, "timeout": 0, "other": 0},
         "unanswered": 0,
         "median_ms": None,
     }

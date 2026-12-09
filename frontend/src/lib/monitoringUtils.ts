@@ -3,11 +3,24 @@ import type { ProblemKind, RequestDetail } from './monitoringTypes';
 
 export const KIND_LABELS: Record<ProblemKind, string> = {
   quota: 'Kuota harian habis',
-  model: 'Galat model bahasa',
-  retrieval: 'Galat pencarian dokumen',
-  timeout: 'Melewati batas waktu',
-  other: 'Galat lain',
+  model: 'Layanan AI tidak merespons',
+  retrieval: 'Pencarian panduan gagal',
+  database: 'Basis data gagal',
+  timeout: 'Waktu proses habis',
+  other: 'Gagal karena sebab lain',
   unanswered: 'Tidak terjawab',
+};
+
+/** Penjelasan satu kalimat di bawah setiap kartu, untuk pembaca yang bukan pengembang. */
+export const KIND_HINTS: Record<ProblemKind, string> = {
+  quota: 'Mahasiswa sudah memakai jatah pertanyaan hariannya, jadi pertanyaan ditolak.',
+  model: 'Layanan AI (OpenAI) gagal atau tidak membalas saat menyusun jawaban.',
+  retrieval: 'Sistem gagal mencari bagian panduan yang dipakai untuk menjawab.',
+  database: 'Sistem gagal membaca atau menyimpan data percakapan atau kuota.',
+  timeout: 'Jawaban tidak selesai dalam batas waktu yang ditetapkan.',
+  other: 'Kegagalan di luar jenis di atas. Buka rinciannya di tabel.',
+  unanswered: 'Diproses tanpa kendala, tetapi tidak ada bagian panduan yang cocok, '
+    + 'jadi chatbot menjawab bahwa informasinya tidak tersedia.',
 };
 
 // Nilai `domain_detected` dari backend. NONE = kolomnya kosong.
@@ -50,22 +63,22 @@ export const STATUS_BADGE_CLASS: Record<DisplayStatus, string> = {
 export const STATUS_LABEL: Record<DisplayStatus, string> = {
   success: 'Berhasil',
   timeout: 'Melewati batas waktu',
-  error: 'Galat',
+  error: 'Gagal',
   quota_rejected: 'Kuota habis',
 };
 
 const ERROR_SOURCE_LABELS: Record<string, string> = {
-  openai: 'Galat layanan model bahasa (OpenAI)',
-  supabase: 'Galat basis data (Supabase)',
-  retrieval: 'Galat pencarian dokumen',
-  timeout: 'Melewati batas waktu',
+  openai: 'Layanan AI (OpenAI) tidak merespons',
+  supabase: 'Basis data (Supabase) gagal',
+  retrieval: 'Pencarian panduan gagal',
+  timeout: 'Waktu proses habis',
   validation: 'Masukan tidak valid',
-  authentication: 'Galat autentikasi',
+  authentication: 'Login tidak valid',
   rate_limit: 'Batas permintaan tercapai',
 };
 
 export const formatErrorSource = (source: string | null) =>
-  ERROR_SOURCE_LABELS[source || ''] || source || 'Galat tidak diketahui';
+  ERROR_SOURCE_LABELS[source || ''] || source || 'Penyebab tidak diketahui';
 
 // ---- Angka dan waktu ----
 
@@ -97,14 +110,6 @@ export const MONITORING_START = '2026-11-09';
 
 /** Tanggal WITA (YYYY-MM-DD) untuk `daysAgo` hari yang lalu; 0 = hari ini. */
 export const witaDay = (daysAgo = 0) => witaDate.format(new Date(Date.now() - daysAgo * 86_400_000));
-
-const REQUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/** ID permintaan yang diketik admin; null bila bentuknya bukan ID permintaan. */
-export function parseRequestId(input: string): string | null {
-  const requestId = input.trim().toLowerCase();
-  return REQUEST_ID_PATTERN.test(requestId) ? requestId : null;
-}
 
 /** Pesan galat jendela rincian dalam bahasa yang dipahami admin. */
 export function describeDetailError(message: string): string {

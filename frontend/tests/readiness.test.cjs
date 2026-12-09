@@ -97,14 +97,33 @@ test('logout clears token and persisted chat state', () => {
   assert.deepEqual(calls, ['clear-state', 'clear-storage']);
 });
 
-test('request lookup accepts only a full request ID', () => {
-  const { parseRequestId, describeDetailError } = load('monitoringUtils');
-  const id = '3b661416-ad01-4b88-940e-bc100bb3ae5f';
-  assert.equal(parseRequestId(`  ${id.toUpperCase()}
-`), id);
-  for (const bad of ['', '   ', 'abc', id.slice(0, 35), id + '0', '------------------------------------']) {
-    assert.equal(parseRequestId(bad), null);
-  }
+test('detail errors are shown in plain language', () => {
+  const { describeDetailError } = load('monitoringUtils');
   assert.equal(describeDetailError('request_id tidak ditemukan'), 'Permintaan dengan ID tersebut tidak ditemukan.');
   assert.equal(describeDetailError('Sesi kedaluwarsa. Silakan login kembali.'), 'Sesi kedaluwarsa. Silakan login kembali.');
+});
+
+test('every monitoring kind has a label and a one-line explanation', () => {
+  const { KIND_LABELS, KIND_HINTS } = load('monitoringUtils');
+  const kinds = ['quota', 'model', 'retrieval', 'database', 'timeout', 'other', 'unanswered'];
+  assert.deepEqual(Object.keys(KIND_LABELS).sort(), [...kinds].sort());
+  assert.deepEqual(Object.keys(KIND_HINTS).sort(), [...kinds].sort());
+  for (const kind of kinds) assert.equal(/galat/i.test(KIND_LABELS[kind]), false, kind);
+});
+
+test('restoring the original chunk text after a save counts as a change', () => {
+  const { changedFields: inSandbox } = load('chunkDraft');
+  const changedFields = (draft, saved) => ({ ...inSandbox(draft, saved) }); // objek dari realm uji
+  const original = { title: 'BAB V: Huruf Miring', pages: '20', content: 'teks asli' };
+  const edited = { ...original, content: 'teks asli [UJI]' };
+
+  // Simpan suntingan: versi tersimpan sekarang teks uji.
+  const updates = changedFields(edited, original);
+  assert.deepEqual(updates, { content: 'teks asli [UJI]' });
+  const saved = { ...original, ...updates };
+
+  // Admin mengetik kembali teks asli di halaman yang sama. Sebelum perbaikan,
+  // editor membandingkan dengan teks saat halaman dibuka sehingga hasilnya kosong.
+  assert.deepEqual(changedFields(original, original), {});
+  assert.deepEqual(changedFields(original, saved), { content: 'teks asli' });
 });
