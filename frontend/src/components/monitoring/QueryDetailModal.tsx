@@ -14,6 +14,7 @@ import type { RequestDetail } from '@/lib/monitoringTypes';
 import { PIPELINE_STAGE_KEYS, STAGE_LABELS } from '@/lib/monitoringTypes';
 import {
   deriveDisplayStatus,
+  describeDetailError,
   formatErrorSource,
   STATUS_BADGE_CLASS,
   STATUS_LABEL,
@@ -54,7 +55,7 @@ export default function QueryDetailModal({
             data: null,
             error:
               error instanceof Error
-                ? error.message
+                ? describeDetailError(error.message)
                 : 'Gagal memuat rincian pertanyaan.',
           });
       });

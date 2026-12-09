@@ -10,7 +10,7 @@ import type {
   DomainCount, FailureKind, Period, ProblemPage, Section, Summary, TopSections,
 } from '@/lib/monitoringTypes';
 import {
-  fmtDateTime, fmtSeconds, fmtThousand, formatChannel, formatDomain, KIND_LABELS, MONITORING_START, witaDay,
+  fmtDateTime, fmtSeconds, fmtThousand, formatChannel, formatDomain, KIND_LABELS, MONITORING_START, parseRequestId, witaDay,
 } from '@/lib/monitoringUtils';
 import HBarList from '@/components/monitoring/HBarList';
 import QueryDetailModal from '@/components/monitoring/QueryDetailModal';
@@ -180,11 +180,14 @@ function ProblemTable({ page, onOpen, onMore }: {
 
 /** Membuka rincian satu permintaan dari ID-nya, termasuk permintaan yang berhasil. */
 function RequestLookup({ onOpen }: { onOpen: (requestId: string) => void }) {
-  const [requestId, setRequestId] = useState('');
+  const [input, setInput] = useState('');
+  const [invalid, setInvalid] = useState(false);
 
   function open(event: FormEvent) {
     event.preventDefault();
-    onOpen(requestId.trim());
+    const requestId = parseRequestId(input);
+    setInvalid(!requestId);
+    if (requestId) onOpen(requestId);
   }
 
   return (
@@ -195,12 +198,16 @@ function RequestLookup({ onOpen }: { onOpen: (requestId: string) => void }) {
       </p>
       <form className="mon-toolbar" onSubmit={open}>
         <label>ID permintaan
-          <input className="mon-id-input" required value={requestId} placeholder="contoh: 3b661416-ad01-4b88-940e-bc100bb3ae5f"
-            pattern="\s*[0-9a-fA-F-]{36}\s*" title="ID permintaan terdiri atas 36 karakter"
-            onChange={(event) => setRequestId(event.target.value)} />
+          <input className="mon-id-input" value={input} placeholder="contoh: 3b661416-ad01-4b88-940e-bc100bb3ae5f"
+            aria-invalid={invalid} onChange={(event) => setInput(event.target.value)} />
         </label>
         <button className="btn btn-outline">Buka rincian</button>
       </form>
+      {invalid && (
+        <p className="mon-input-error" role="alert">
+          ID permintaan tidak valid. Salin ID lengkapnya (36 karakter), misalnya dari jendela rincian atau log layanan.
+        </p>
+      )}
     </section>
   );
 }

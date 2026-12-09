@@ -96,3 +96,15 @@ test('logout clears token and persisted chat state', () => {
   assert.equal(items.has('access_token'), false);
   assert.deepEqual(calls, ['clear-state', 'clear-storage']);
 });
+
+test('request lookup accepts only a full request ID', () => {
+  const { parseRequestId, describeDetailError } = load('monitoringUtils');
+  const id = '3b661416-ad01-4b88-940e-bc100bb3ae5f';
+  assert.equal(parseRequestId(`  ${id.toUpperCase()}
+`), id);
+  for (const bad of ['', '   ', 'abc', id.slice(0, 35), id + '0', '------------------------------------']) {
+    assert.equal(parseRequestId(bad), null);
+  }
+  assert.equal(describeDetailError('request_id tidak ditemukan'), 'Permintaan dengan ID tersebut tidak ditemukan.');
+  assert.equal(describeDetailError('Sesi kedaluwarsa. Silakan login kembali.'), 'Sesi kedaluwarsa. Silakan login kembali.');
+});
