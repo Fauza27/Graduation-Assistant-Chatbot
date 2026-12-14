@@ -25,6 +25,8 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
 class GoogleAuthRequest(BaseModel):
+    """Badan permintaan login Google: ID token dari sisi klien."""
+
     id_token: str
 
 
@@ -88,6 +90,7 @@ def _save_account(profile: dict[str, Any]) -> Any:
 
 
 def _access_token_response(payload: dict[str, Any]) -> dict[str, Any]:
+    """Bungkus token akses JWT beserta jenis dan masa berlakunya."""
     return {
         "access_token": create_access_token(payload),
         "token_type": "bearer",

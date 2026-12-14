@@ -1,4 +1,4 @@
-"""Health, readiness, and liveness endpoints."""
+"""Endpoint health, readiness, dan liveness untuk pemantauan proses."""
 
 import asyncio
 import platform
@@ -19,6 +19,8 @@ router = APIRouter(prefix="/health", tags=["health"])
 
 
 class HealthStatus(BaseModel):
+    """Ringkasan kesehatan dasar aplikasi."""
+
     status: str
     timestamp: datetime
     version: str
@@ -27,6 +29,8 @@ class HealthStatus(BaseModel):
 
 
 class DetailedHealthStatus(HealthStatus):
+    """Kesehatan rinci: dependensi luar, sistem, dan sesi."""
+
     services: dict[str, Any]
     system: dict[str, Any]
     sessions: dict[str, Any]
@@ -40,7 +44,7 @@ _startup_time = time.time()
 
 @router.get("/", response_model=HealthStatus)
 async def basic_health_check(settings: Settings = Depends(get_settings)):
-    """Return basic application health information."""
+    """Kesehatan dasar aplikasi: status, versi, dan lama berjalan."""
     return HealthStatus(
         status="healthy",
         timestamp=datetime.now(timezone.utc),
@@ -52,7 +56,7 @@ async def basic_health_check(settings: Settings = Depends(get_settings)):
 
 @router.get("/detailed", response_model=DetailedHealthStatus)
 async def detailed_health_check(request: Request, settings: Settings = Depends(get_settings)):
-    """Return health information for external dependencies and local state."""
+    """Kesehatan rinci: periksa OpenAI dan Supabase, lalu rangkum dengan status lokal."""
     if settings.is_production():
         get_current_admin(request.headers.get("authorization"))
 
@@ -86,12 +90,13 @@ async def detailed_health_check(request: Request, settings: Settings = Depends(g
 
 
 def _telegram_health(settings: Settings) -> HealthCheck:
+    """Status konfigurasi bot Telegram."""
     return {"status": "configured" if settings.TELEGRAM_BOT_TOKEN else "not_configured"}
 
 
 @router.get("/readiness")
 async def readiness_check(settings: Settings = Depends(get_settings)):
-    """Return 503 when a critical dependency is unavailable."""
+    """Balas 503 bila dependensi penting (OpenAI/Supabase) tidak siap."""
 
     openai_status, supabase_status = await asyncio.gather(
         _check_openai_health(settings), _check_supabase_health(settings)
@@ -109,7 +114,7 @@ async def readiness_check(settings: Settings = Depends(get_settings)):
 
 
 async def _check_openai_health(settings: Settings) -> HealthCheck:
-    """Check the OpenAI API using the configured generation model."""
+    """Periksa API OpenAI memakai model generasi yang dikonfigurasi."""
 
     async def _ping() -> HealthCheck:
         from openai import AsyncOpenAI
@@ -125,7 +130,7 @@ async def _check_openai_health(settings: Settings) -> HealthCheck:
 
 
 async def _check_supabase_health(settings: Settings) -> HealthCheck:
-    """Check Supabase without blocking FastAPI's event loop."""
+    """Periksa Supabase tanpa memblokir event loop FastAPI."""
 
     async def _ping() -> HealthCheck:
         query = (
@@ -138,7 +143,7 @@ async def _check_supabase_health(settings: Settings) -> HealthCheck:
 
 
 async def _run_health_check(check_fn: HealthCheckFn) -> HealthCheck:
-    """Run one check and return a stable success or error payload."""
+    """Jalankan satu pemeriksaan dan kembalikan payload sukses/error yang konsisten."""
     try:
         started_at = time.perf_counter()
         extra_info = await check_fn()
@@ -155,7 +160,7 @@ def _is_error_status(check_result: HealthCheck) -> bool:
 
 @router.get("/liveness")
 async def liveness_check():
-    """Return whether the FastAPI process is alive."""
+    """Tanda bahwa proses FastAPI masih hidup."""
     return {
         "status": "alive",
         "timestamp": datetime.now(timezone.utc),
@@ -164,4 +169,5 @@ async def liveness_check():
 
 
 def _uptime_seconds() -> float:
+    """Lama proses berjalan sejak start, dalam detik."""
     return time.time() - _startup_time

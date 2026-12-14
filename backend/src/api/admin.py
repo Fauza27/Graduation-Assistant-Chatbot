@@ -34,12 +34,16 @@ router = APIRouter(prefix="/admin", tags=["Admin"])
 
 
 class AdminLoginRequest(BaseModel):
+    """Badan permintaan login admin."""
+
     username: str
     password: str
     remember_me: bool = False
 
 
 class AdminLoginResponse(BaseModel):
+    """Balasan login admin berisi token akses dan data admin."""
+
     access_token: str
     token_type: str = "bearer"
     expires_in: int
@@ -47,6 +51,8 @@ class AdminLoginResponse(BaseModel):
 
 
 class ChunkSaveRequest(BaseModel):
+    """Badan permintaan untuk menyimpan perubahan satu chunk."""
+
     title: str | None = Field(
         None, max_length=500, description="Judul chunk (maksimal 500 karakter)"
     )
@@ -64,6 +70,7 @@ class ChunkSaveRequest(BaseModel):
     @field_validator("title", "pages", "content")
     @classmethod
     def reject_blank(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """Tolak field yang hanya berisi spasi; sisanya dipangkas spasinya."""
         if value is None:
             return None
         if not value.strip():
@@ -73,6 +80,7 @@ class ChunkSaveRequest(BaseModel):
     @field_validator("content")
     @classmethod
     def limit_content_tokens(cls, value: str | None) -> str | None:
+        """Batasi panjang konten agar tetap muat di model embedding."""
         # Perkiraan kasar: 1 token sekitar 4 karakter; model embedding menerima sekitar 8000 token.
         estimated_tokens = len(value or "") / 4
         if estimated_tokens > 8000:
@@ -85,6 +93,8 @@ class ChunkSaveRequest(BaseModel):
 
 
 class ChunkSaveResponse(BaseModel):
+    """Balasan setelah chunk disimpan, menandai apakah isinya berubah."""
+
     child_id: str
     embedding_status: str
     content_changed: bool
@@ -92,6 +102,8 @@ class ChunkSaveResponse(BaseModel):
 
 
 class ReembedTriggerResponse(BaseModel):
+    """Balasan setelah proses re-embed satu chunk dimulai."""
+
     log_id: str
     child_id: str
     status: str
@@ -99,11 +111,15 @@ class ReembedTriggerResponse(BaseModel):
 
 
 class ParentInfo(BaseModel):
+    """Ringkasan parent chunk pada detail chunk."""
+
     parent_id: str
     title: str
 
 
 class ChunkDetailResponse(BaseModel):
+    """Detail satu child chunk beserta info parent-nya."""
+
     id: str
     title: str
     pages: str | None = None  # Serialized from TEXT[] to "page1, page2"
@@ -117,12 +133,16 @@ class ChunkDetailResponse(BaseModel):
 
 
 class DeleteResponse(BaseModel):
+    """Balasan setelah chunk dihapus, menandai apakah parent ikut terhapus."""
+
     deleted: bool = True
     parent_deleted: bool
     message: str
 
 
 class ChunkEditStatusResponse(BaseModel):
+    """Status penyuntingan dan re-embed terakhir sebuah chunk."""
+
     status: str
     error_message: str | None = None
     edited_at: datetime
@@ -155,6 +175,7 @@ def login_admin(
     response: Response,
     supabase: Client = Depends(get_supabase),
 ):
+    """Masuk sebagai admin; batasi percobaan berulang, lalu terbitkan token akses."""
     allowed, reason = check_admin_login_allowed(req.username, request)
     if not allowed:
         # Percobaan yang ditolak tetap dihitung sebagai kegagalan.
@@ -208,6 +229,7 @@ def refresh_admin_token(
 
 @router.get("/documents", dependencies=[Depends(get_current_admin)])
 def get_knowledge_tree(supabase: Client = Depends(get_supabase)):
+    """Pohon panduan: dokumen, bab, parent, hingga child chunk."""
     return chunk_editor.list_knowledge_tree(supabase)
 
 
@@ -217,6 +239,7 @@ def get_knowledge_tree(supabase: Client = Depends(get_supabase)):
     dependencies=[Depends(get_current_admin)],
 )
 def get_chunk(child_id: str, supabase: Client = Depends(get_supabase)):
+    """Detail satu child chunk berdasarkan id-nya."""
     with chunk_errors_as_http():
         return chunk_editor.get_chunk_detail(child_id, supabase)
 
@@ -228,6 +251,7 @@ def save_chunk(
     admin: dict = Depends(get_current_admin),
     supabase: Client = Depends(get_supabase),
 ):
+    """Simpan perubahan judul, halaman, atau isi sebuah chunk."""
     with chunk_errors_as_http():
         return chunk_mutations.save_chunk(
             child_id, admin["sub"], supabase, req.title, req.pages, req.content
@@ -241,6 +265,7 @@ def trigger_reembed_chunk(
     admin: dict = Depends(get_current_admin),
     supabase: Client = Depends(get_supabase),
 ):
+    """Mulai proses re-embed sebuah chunk di latar belakang."""
     with chunk_errors_as_http():
         draft = chunk_mutations.trigger_reembed(child_id, admin["sub"], supabase)
     background_tasks.add_task(
@@ -262,6 +287,7 @@ def trigger_reembed_chunk(
     "/chunks/{child_id}", response_model=DeleteResponse, dependencies=[Depends(get_current_admin)]
 )
 def delete_chunk_endpoint(child_id: str, supabase: Client = Depends(get_supabase)):
+    """Hapus sebuah child chunk; parent ikut terhapus bila sudah tidak punya child."""
     with chunk_errors_as_http():
         parent_deleted = chunk_mutations.delete_chunk(child_id, supabase)["parent_deleted"]
     message = "Chunk berhasil dihapus."
@@ -276,6 +302,7 @@ def delete_chunk_endpoint(child_id: str, supabase: Client = Depends(get_supabase
     dependencies=[Depends(get_current_admin)],
 )
 def get_chunk_edit_status(child_id: str, supabase: Client = Depends(get_supabase)):
+    """Status penyuntingan dan re-embed terakhir sebuah chunk."""
     status = chunk_editor.get_edit_status(child_id, supabase)
     if status is None:
         raise HTTPException(status_code=404, detail="No edit history found for this chunk")

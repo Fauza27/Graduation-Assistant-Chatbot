@@ -32,6 +32,8 @@ _DISALLOWED_UNICODE_CATEGORIES = frozenset({"Cc", "Cf"})
 
 
 class ChatRequest(BaseModel):
+    """Badan permintaan chat: pertanyaan, id sesi, dan channel pengirim."""
+
     query: str = Field(..., min_length=3, max_length=500, description="Pertanyaan dari user")
     session_id: str = Field(..., description="ID sesi percakapan unik per user")
     channel: Literal["website", "telegram"] = Field(
@@ -41,6 +43,7 @@ class ChatRequest(BaseModel):
     @field_validator("query")
     @classmethod
     def sanitize_query(cls, v: str) -> str:
+        """Bersihkan pertanyaan dan tolak jika kosong atau terlalu pendek."""
         if not v.strip():
             raise ValueError("Pertanyaan tidak boleh kosong")
 
@@ -56,12 +59,15 @@ class ChatRequest(BaseModel):
     @field_validator("session_id")
     @classmethod
     def validate_session_id_field(cls, v: str) -> str:
+        """Pastikan format id sesi valid."""
         if not validate_session_id(v):
             raise ValueError("Format Session ID tidak valid")
         return v
 
 
 class ChatResponse(BaseModel):
+    """Balasan chat: jawaban, sumber rujukan, dan metadata request."""
+
     request_id: str | None = None
     answer: str
     num_docs: int
@@ -225,6 +231,7 @@ async def _run_chat_with_deadline(body: ChatRequest, mahasiswa_id: str, username
     """
 
     def process_chat():
+        """Cek kuota lalu jalankan layanan chat; dipanggil di dalam batas waktu."""
         _enforce_daily_quota(body, mahasiswa_id)
         return chat_service(
             query=body.query,

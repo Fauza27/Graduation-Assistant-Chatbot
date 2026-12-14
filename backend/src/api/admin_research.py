@@ -1,4 +1,4 @@
-"""Admin review of website conversations recorded for the research."""
+"""Penelaahan admin atas percakapan website yang direkam untuk penelitian."""
 
 from datetime import date, datetime, time, timedelta
 from typing import Literal
@@ -22,6 +22,7 @@ EXPORT_FIELDS = f"{TURN_FIELDS},question:reviewed_question,answer:reviewed_answe
 
 
 def require_review_enabled(response: Response) -> None:
+    """Tolak akses (503) bila penelaahan dimatikan, dan cegah balasan disimpan cache."""
     response.headers["Cache-Control"] = "no-store"
     if not get_settings().ENABLE_RESEARCH_REVIEW:
         raise HTTPException(503, "Penelaahan belum diaktifkan pada server ini.")
@@ -35,14 +36,19 @@ router = APIRouter(
 
 
 class Withdrawal(BaseModel):
+    """Permintaan penarikan peserta: email dan konfirmasi wajib."""
+
     email: str = Field(min_length=3, max_length=254)
     confirmed: Literal[True]
 
 
-# Isi permintaan penelaahan dari admin: status telaah dan salinan pertanyaan/jawaban yang sudah
-# diperiksa (data pribadi disamarkan). pending = belum ditelaah, study = dipakai sebagai data penelitian,
-# practice = percakapan latihan, test = percakapan pengujian. Panjang salinan dibatasi 500/30000 karakter.
 class TurnReview(BaseModel):
+    """Permintaan telaah: status telaah dan salinan pertanyaan/jawaban yang sudah diperiksa.
+
+    pending = belum ditelaah, study = dipakai sebagai data penelitian, practice = latihan,
+    test = pengujian. Data pribadi pada salinan sudah disamarkan; panjangnya dibatasi 500/30000 karakter.
+    """
+
     disposition: Literal["pending", "study", "practice", "test"]
     reviewed_question: str | None = Field(default=None, max_length=500)
     reviewed_answer: str | None = Field(default=None, max_length=30000)
@@ -87,6 +93,7 @@ def withdraw_participant(body: Withdrawal):
 
 
 def period_page(start: date, end: date, code: str | None, before: int | None, export: bool):
+    """Satu halaman rekaman penelitian pada rentang tanggal, untuk ditampilkan atau diekspor."""
     if end < start or end == date.max:
         raise HTTPException(422, "Periksa urutan tanggal mulai dan selesai.")
     fields = EXPORT_FIELDS if export else REVIEW_FIELDS
@@ -118,6 +125,7 @@ def list_turns(
     code: str | None = Query(None, pattern=CODE_PATTERN),
     before: int | None = Query(None, gt=0),
 ):
+    """Daftar rekaman percakapan penelitian pada rentang tanggal untuk ditelaah."""
     return period_page(start, end, code, before, export=False)
 
 
@@ -128,11 +136,13 @@ def export_turns(
     code: str | None = Query(None, pattern=CODE_PATTERN),
     before: int | None = Query(None, gt=0),
 ):
+    """Ekspor rekaman berstatus study (data penelitian) pada rentang tanggal."""
     return period_page(start, end, code, before, export=True)
 
 
 @router.get("/turns/{request_id}/context")
 def get_context(request_id: UUID, before: int | None = Query(None, gt=0)):
+    """Pesan-pesan sebelumnya dalam sesi yang sama dengan sebuah rekaman."""
     db = _get_supabase_client()
     selected = (
         db.table("research_turns")
@@ -161,9 +171,9 @@ def get_context(request_id: UUID, before: int | None = Query(None, gt=0)):
 
 
 # FUNGSI YANG DIUJI WHITE BOX (Pseudocode 3, Gambar 4.14, simpul R1-R19, kasus WB08-WB14, WB19, WB20).
-# Menyimpan hasil telaah admin terhadap satu rekaman percakapan (research_turns).
 @router.patch("/turns/{request_id}")
 def review_turn(request_id: UUID, review: TurnReview):
+    """Simpan hasil telaah admin atas satu rekaman percakapan penelitian."""
     db = _get_supabase_client()
     # R1: cari rekaman berdasarkan request_id. Hanya kolom answer yang dibaca, untuk mengetahui
     # apakah rekaman ini punya jawaban asli.
