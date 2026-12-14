@@ -39,6 +39,9 @@ class Withdrawal(BaseModel):
     confirmed: Literal[True]
 
 
+# Isi permintaan penelaahan dari admin: status telaah dan salinan pertanyaan/jawaban yang sudah
+# diperiksa (data pribadi disamarkan). pending = belum ditelaah, study = dipakai sebagai data penelitian,
+# practice = percakapan latihan, test = percakapan pengujian. Panjang salinan dibatasi 500/30000 karakter.
 class TurnReview(BaseModel):
     disposition: Literal["pending", "study", "practice", "test"]
     reviewed_question: str | None = Field(default=None, max_length=500)
@@ -132,29 +135,48 @@ def get_context(request_id: UUID, before: int | None = Query(None, gt=0)):
     return {"data": data, "next_before": data[-1]["id"] if len(rows) > PAGE_SIZE else None}
 
 
+# FUNGSI YANG DIUJI WHITE BOX (Pseudocode 3, Gambar 4.14, simpul R1-R19, kasus WB08-WB14, WB19, WB20).
+# Menyimpan hasil telaah admin terhadap satu rekaman percakapan (research_turns).
 @router.patch("/turns/{request_id}")
 def review_turn(request_id: UUID, review: TurnReview):
     db = _get_supabase_client()
+    # R1: cari rekaman berdasarkan request_id. Hanya kolom answer yang dibaca, untuk mengetahui
+    # apakah rekaman ini punya jawaban asli.
     row = db.table("research_turns").select("answer").eq(
         "request_id", str(request_id)
     ).limit(1).execute().data
+    # R1 -> R2: rekaman tidak ditemukan -> HTTP 404 sebelum menyimpan apa pun (WB08).
     if not row:
         raise HTTPException(404, "Rekaman tidak ditemukan.")
+    # R3/R4: salinan pertanyaan kosong (None) diganti teks kosong, lalu spasi di tepi dibuang.
     question = (review.reviewed_question or "").strip()
+    # R5: apakah rekaman punya jawaban asli?
+    #   Ya    -> R6/R7/R8: pakai salinan jawaban (None diganti teks kosong), lalu dirapikan.
+    #   Tidak -> R9: jawaban tetap None (mis. permintaan yang gagal sebelum dijawab, WB10).
     answer = (review.reviewed_answer or "").strip() if row[0]["answer"] is not None else None
+    # R10: status study (dipakai sebagai data penelitian)?
     if review.disposition == "study":
+        # R11/R12: study wajib punya salinan pertanyaan, dan salinan jawaban tidak boleh teks kosong.
+        # (None tetap boleh, karena artinya rekaman memang tidak punya jawaban asli.)
+        # Jika lengkap -> R14: kedua salinan dipertahankan, lanjut ke R16 (WB09, WB10, WB14).
         if not question or answer == "":
+            # R13: salinan belum lengkap -> HTTP 422, tidak ada yang disimpan (WB11, WB12).
             raise HTTPException(422, "Isi salinan yang sudah diperiksa sebelum memasukkan pesan ke ekspor.")
     else:
+        # R15: status selain study (practice/test/pending) tidak masuk ekspor penelitian,
+        # sehingga kedua salinan dikosongkan menjadi None (WB13, WB19, WB20).
         question = None
         answer = None
+    # R16: simpan status dan salinan ke tabel research_turns.
     result = db.table("research_turns").update({
         "disposition": review.disposition,
         "reviewed_question": question,
         "reviewed_answer": answer,
     }).eq("request_id", str(request_id)).execute().data
+    # R17: pembaruan tidak mengembalikan baris (rekaman hilang di antara baca dan simpan) -> HTTP 404 (WB14).
     if not result:
         raise HTTPException(404, "Rekaman tidak ditemukan.")
+    # R18: kembalikan status dan salinan yang tersimpan -> R19 selesai (WB09, WB10, WB13, WB19, WB20).
     return {"data": {
         "disposition": review.disposition,
         "reviewed_question": question,

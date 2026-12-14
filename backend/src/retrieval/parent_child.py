@@ -1,5 +1,8 @@
 """Fetch parent documents for retrieved child chunks."""
 
+# Konsep parent-child: buku panduan dipotong menjadi parent (bagian besar, mis. satu subbab)
+# dan child (potongan kecil di dalam parent). Child dipakai untuk pencarian karena lebih spesifik,
+# sedangkan parent dikirim ke LLM karena konteksnya lebih lengkap.
 from __future__ import annotations
 
 import time
@@ -16,6 +19,7 @@ from src.retrieval.hybrid_search import HybridSearchResult
 from src.utils.page_sorting import smart_page_sort_key as _smart_page_sort_key
 
 
+# Ringkasan child yang cocok untuk satu parent: skor terbaik, daftar id child, dan isi child-nya.
 @dataclass
 class ParentMatchInfo:
     """Aggregated matching information for one parent."""
@@ -57,6 +61,7 @@ class ParentChildFetcher:
             )
         )
 
+        # Nama tabel parent chunk di Supabase.
         self._parent_table = (
             settings.table_parent_chunks
         )
@@ -73,6 +78,7 @@ class ParentChildFetcher:
             )
             return []
 
+        # Kelompokkan child berdasarkan parent_id (beberapa child bisa berasal dari parent yang sama).
         parent_matches = self._aggregate_parent_matches(
             search_results
         )
@@ -92,6 +98,7 @@ class ParentChildFetcher:
             len(parent_ids),
         )
 
+        # Ambil isi parent dari database.
         parents = self._fetch_parent_rows(
             parent_ids
         )
@@ -99,11 +106,13 @@ class ParentChildFetcher:
         if not parents:
             return []
 
+        # Tempelkan informasi pencarian (skor, child, halaman) ke setiap parent.
         self._attach_metadata(
             parents,
             parent_matches,
         )
 
+        # Urutkan parent berdasarkan skor child terbaiknya, dari yang tertinggi.
         parents.sort(
             key=lambda parent: parent.get(
                 "best_child_score",
@@ -127,6 +136,7 @@ class ParentChildFetcher:
         for result in search_results:
             parent_id = result.parent_id
 
+            # Child tanpa parent_id dilewati.
             if not parent_id:
                 logger.warning(
                     "Child '{}' has no parent_id",
@@ -136,6 +146,7 @@ class ParentChildFetcher:
 
             info = matches.get(parent_id)
 
+            # Parent pertama kali ditemui: buat ringkasan baru.
             if info is None:
                 matches[parent_id] = ParentMatchInfo(
                     best_score=result.hybrid_score,
@@ -149,6 +160,7 @@ class ParentChildFetcher:
                 )
                 continue
 
+            # Parent sudah ada: perbarui skor terbaik dan tambahkan child ini.
             info.best_score = max(
                 info.best_score,
                 result.hybrid_score,
@@ -172,6 +184,7 @@ class ParentChildFetcher:
         started_at = time.time()
 
         try:
+            # Setara dengan SELECT * FROM tabel_parent WHERE parent_id IN (...).
             response = (
                 self._supabase
                 .table(self._parent_table)
@@ -199,6 +212,7 @@ class ParentChildFetcher:
 
         parents = response.data or []
 
+        # Catat bila ada parent_id yang tidak ditemukan di database.
         if len(parents) != len(parent_ids):
             found_ids = {
                 parent.get(
@@ -264,6 +278,7 @@ class ParentChildFetcher:
                 "search_score_source"
             ] = match.score_source
 
+            # Halaman yang cocok = gabungan halaman semua child, diurutkan sesuai penomoran halaman buku.
             parent[
                 "matched_pages"
             ] = sorted(

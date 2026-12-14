@@ -476,6 +476,9 @@ def create_session_store() -> SessionStore:
         ) from exc
 
 
+# FUNGSI YANG DIUJI WHITE BOX (Pseudocode 2, Gambar 4.13, simpul S1-S4, kasus WB05-WB07 dan WB21).
+# Tujuannya mencegah satu akun membuka atau menghapus riwayat sesi milik akun lain.
+# session_owner_id = pemilik sesi yang tersimpan; requested_owner_id = akun yang sedang meminta.
 def verify_session_owner(
     session_owner_id: Optional[str],
     requested_owner_id: Optional[str],
@@ -485,9 +488,14 @@ def verify_session_owner(
     Sesi Telegram dan pemanggilan internalnya sama-sama memakai owner None.
     Sesi web hanya bisa diakses dengan identitas pemiliknya.
     """
+    # S1: pemilik sesi sama dengan pemohon? Ya -> S2: return tanpa galat (akses diizinkan) -> S4 selesai.
+    # Pemanggilan internal/Telegram memakai None untuk keduanya, sehingga juga diizinkan (WB05).
+    # Akun A meminta sesi milik A juga diizinkan (WB06).
     if session_owner_id == requested_owner_id:
         return
 
+    # S3: berbeda -> akses ditolak dengan SessionAccessError -> S4 selesai.
+    # Contoh: akun B meminta sesi milik A (WB07), atau akun web meminta sesi Telegram yang pemiliknya None (WB21).
     raise SessionAccessError(
         session_owner_id=session_owner_id,
         requested_owner_id=requested_owner_id,

@@ -25,8 +25,12 @@ from src.security.content_safety import text_for_log
 
 settings = get_settings()
 
+# Ukuran vektor embedding. text-embedding-3-large dipangkas ke 2000 dimensi agar sama dengan
+# ukuran embedding yang disimpan di Supabase (indeks vektor pgvector juga dibatasi 2000 dimensi).
 EMBEDDING_DIMENSIONS = 2000
+# Konstanta k RRF yang dikirim ke fungsi SQL hybrid_search di Supabase.
 RRF_K_DEFAULT = 60
+# Batas kemiripan minimum untuk cadangan pencarian vektor saja (dense fallback).
 DENSE_FALLBACK_THRESHOLD = getattr(
     settings,
     "dense_fallback_threshold",
@@ -34,6 +38,7 @@ DENSE_FALLBACK_THRESHOLD = getattr(
 )
 
 
+# Satu hasil pencarian = satu child chunk beserta skor dan id parent-nya.
 @dataclass
 class HybridSearchResult:
     """Normalized result from hybrid or dense search."""
@@ -47,6 +52,8 @@ class HybridSearchResult:
     )
 
 
+# HybridSearcher menggabungkan pencarian kata kunci (Full-Text Search/BM25) dan pencarian makna (vektor).
+# Penggabungan peringkat keduanya dilakukan di Supabase dengan RRF berbobot (fts_weight dan vector_weight).
 class HybridSearcher:
     """
     Hybrid retriever using PostgreSQL BM25/FTS + vector search.
@@ -59,6 +66,7 @@ class HybridSearcher:
         self,
         supabase_client: Client | None = None,
     ) -> None:
+        # Koneksi ke Supabase (PostgreSQL + pgvector).
         self._supabase = (
             supabase_client
             or create_client(
@@ -67,6 +75,7 @@ class HybridSearcher:
             )
         )
 
+        # Model embedding OpenAI untuk mengubah teks pertanyaan menjadi vektor.
         self._embedder = OpenAIEmbeddings(
             model=settings.embedding_model,
             api_key=settings.open_api_key,
@@ -87,6 +96,7 @@ class HybridSearcher:
     ) -> list[HybridSearchResult]:
         """Run hybrid search and return normalized results."""
 
+        # top_k = jumlah child yang diminta; bawaannya dari pengaturan retrieval_top_k.
         filters = filters or {}
         match_count = (
             top_k
@@ -96,6 +106,7 @@ class HybridSearcher:
 
         original_query = query
 
+        # Perluasan kueri (sinonim/istilah) hanya untuk pencarian kata kunci; pencarian vektor memakai kueri asli.
         expanded_query = (
             expand_query_smart(query)
             if enable_query_expansion
@@ -117,10 +128,12 @@ class HybridSearcher:
             match_count,
         )
 
+        # Ubah pertanyaan menjadi vektor embedding.
         query_embedding = self._create_embedding(
             original_query
         )
 
+        # Jika embedding gagal (mis. layanan OpenAI bermasalah), tetap cari dengan kata kunci saja.
         if query_embedding is None:
             logger.warning(
                 "Query embedding gagal dihitung untuk '{}'. "
@@ -134,6 +147,7 @@ class HybridSearcher:
             )
             score_source = "fts_only_fallback"
         else:
+            # Jalur normal: hybrid search (kata kunci + vektor).
             rows, score_source = self._execute_search(
                 original_query=original_query,
                 expanded_query=expanded_query,
@@ -142,6 +156,7 @@ class HybridSearcher:
                 match_count=match_count,
             )
 
+        # Ubah baris dari database menjadi objek HybridSearchResult.
         results = self._build_results(
             rows=rows,
             score_source=score_source,
@@ -196,6 +211,7 @@ class HybridSearcher:
             elapsed,
         )
 
+        # Hitung jumlah token kueri untuk mencatat biaya embedding.
         try:
             encoder = tiktoken.encoding_for_model(
                 settings.embedding_model
@@ -289,6 +305,8 @@ class HybridSearcher:
     ) -> tuple[list[dict[str, Any]], str]:
         """Run hybrid search and dense fallback."""
 
+        # Parameter fungsi SQL hybrid_search: vektor kueri, teks kueri (sudah diperluas), jumlah hasil,
+        # bobot kata kunci dan vektor, k RRF, serta filter bab/sumber dari self-query.
         rpc_params: dict[str, Any] = {
             "query_embedding": query_embedding,
             "query_text": expanded_query,
@@ -309,6 +327,7 @@ class HybridSearcher:
 
         hybrid_error: Exception | None = None
         try:
+            # Panggil fungsi hybrid_search di Supabase (RPC).
             response = self._supabase.rpc(
                 "hybrid_search",
                 rpc_params,
@@ -332,6 +351,7 @@ class HybridSearcher:
             elapsed,
         )
 
+        # Ada hasil -> selesai. Jika kosong, coba cadangan pencarian vektor saja.
         if rows:
             return rows, "rrf"
 
@@ -346,6 +366,7 @@ class HybridSearcher:
                 match_count=match_count,
             )
         except RetrievalError as exc:
+            # Jika hybrid search sebelumnya juga error, laporkan bahwa keduanya gagal.
             if hybrid_error is not None:
                 raise RetrievalError(
                     "Hybrid dan dense search database RPC gagal"
@@ -404,6 +425,7 @@ class HybridSearcher:
         for row in response.data:
             normalized = dict(row)
 
+            # Samakan nama kolom skor (similarity -> rrf_score) agar format hasil seragam.
             normalized["rrf_score"] = normalized.get(
                 "similarity",
                 0.0,
@@ -425,6 +447,7 @@ class HybridSearcher:
         results: list[HybridSearchResult] = []
 
         for row in rows:
+            # Simpan isi child dan metadata (judul, bab, halaman, sumber) dalam objek Document LangChain.
             document = Document(
                 page_content=row.get(
                     "content",

@@ -17,6 +17,8 @@ from src.retrieval.domains import explicit_domains
 from src.services.chat_model import create_chat_model
 
 
+# Prompt untuk LLM yang menulis ulang pertanyaan lanjutan menjadi pertanyaan mandiri
+# (hasilnya menjadi resolved query). LLM dilarang menjawab atau menambah fakta.
 REFORMULATION_PROMPT = """
 Susun satu query pencarian dari pertanyaan terbaru dan riwayat percakapan.
 Jangan menjawab pertanyaan atau menambahkan fakta akademik.
@@ -39,6 +41,7 @@ Kembalikan HANYA satu pertanyaan pencarian, tanpa penjelasan atau jawaban.
 """.strip()
 
 
+# Cara pertanyaan diubah: NONE = tidak diubah, RULE = diubah dengan aturan tetap, LLM = ditulis ulang model.
 class RewriteMethod(str, Enum):
     NONE = "None"
     RULE = "Rule"
@@ -58,10 +61,12 @@ class QueryReformulator:
     def reformulate(
         self, message: str, memory: ConversationMemory,
     ) -> tuple[str, RewriteMethod]:
+        # Normalisasi istilah; jika tidak ada riwayat atau pertanyaan sudah mandiri, kembalikan apa adanya.
         message = normalize_query(message)
         if not memory.has_prior_context or not needs_rewrite(message):
             return message, RewriteMethod.NONE
 
+        # Minta LLM menulis ulang; jika hasilnya ditolak pemeriksaan, pakai cadangan berbasis aturan.
         rewritten = self._rewrite_with_llm(message, memory)
         if rewritten and rewritten != message:
             logger.info("[Rewrite:LLM] '{}' → '{}'", message, rewritten)
@@ -74,6 +79,7 @@ class QueryReformulator:
     def _rewrite_with_llm(
         self, message: str, memory: ConversationMemory,
     ) -> Optional[str]:
+        # Bahan untuk LLM: ringkasan riwayat, panduan terakhir yang disebut pengguna, dan jalur Non-Skripsi terakhir.
         history = memory.get_conversation_summary(
             max_content_length=1200, exclude_current_user_turn=False,
         )
@@ -90,12 +96,16 @@ class QueryReformulator:
                     f"RIWAYAT (DATA):\n{history}\n\nPERTANYAAN TERBARU (DATA):\n{message}"
                 )),
             ])
+            # Pemeriksaan hasil tulis ulang. Hasil ditolak (None) jika:
+            # - kosong atau terlalu panjang,
             rewritten = response.content.strip().strip('"“”')
             if not rewritten or len(rewritten) > 1200:
                 return None
+            # - bukan satu kalimat tanya,
             if not rewritten.endswith("?") or re.search(r"[.!?]\s+\S", rewritten[:-1]):
                 logger.warning("Discarding response that is not a single search question")
                 return None
+            # - menghilangkan panduan yang disebut pengguna,
             rewritten = normalize_query(rewritten)
             current_domains = set(explicit_domains(message))
             rewritten_domains = set(explicit_domains(rewritten))
@@ -103,6 +113,7 @@ class QueryReformulator:
                 logger.warning("Discarding rewrite that removed an explicit domain")
                 return None
             # Detect answer-like numerical additions without a list of campus facts.
+            # - menambahkan angka yang tidak pernah ditulis pengguna (mencegah LLM menyelipkan jawaban),
             user_text = " ".join([
                 message, *(turn.content for turn in memory.turns if turn.role == "user"),
             ])
@@ -111,6 +122,7 @@ class QueryReformulator:
             ):
                 logger.warning("Discarding rewrite that introduced unsupported numbers")
                 return None
+            # - memunculkan panduan yang belum pernah disebut pengguna.
             known_domains = set(_recent_user_domains(memory)) | current_domains
             if not known_domains and memory.summary:
                 known_domains = set(explicit_domains(memory.summary))
@@ -127,8 +139,10 @@ class QueryReformulator:
         rewritten: str, message: str, memory: ConversationMemory,
     ) -> str:
         """Carry user-named scope only; never inject a guide clause or answer."""
+        # Jika pertanyaan sudah menyebut panduan, tidak perlu ditambah apa pun.
         if explicit_domains(message):
             return rewritten
+        # Pertanyaan perbandingan ("yang mana", "antara") membawa semua panduan yang baru disebut.
         comparison = bool(re.search(
             r"\b(?:yang mana|yang bisa|yang wajib|dibanding|antara)\b",
             message, re.I,
@@ -139,6 +153,7 @@ class QueryReformulator:
                 return f"{message.rstrip(' ?.')} di antara {', '.join(domains)}?"
             return rewritten
 
+        # Tambahkan panduan, jalur, dan tahap terakhir yang disebut pengguna bila belum ada pada hasil.
         topic = _extract_last_topic(memory)
         tracks = _recent_user_tracks(memory)
         stage = _recent_user_stage(memory)
@@ -173,6 +188,8 @@ def _get_default_reformulator() -> QueryReformulator:
     return QueryReformulator()
 
 
+# Simpul Q6 pada uji white box: perlu reformulasi jika pertanyaan TIDAK menyebut panduan,
+# ATAU memakai kata rujukan (itu, ini, tersebut, tadi, sama, beda, juga, kalau, terus, berarti) atau akhiran -nya.
 def needs_rewrite(query: str) -> bool:
     """Conservatively identify references, including informal student wording."""
     return not explicit_domains(query) or bool(re.search(
@@ -241,6 +258,9 @@ def _recent_user_stage(memory: ConversationMemory) -> str | None:
     return None
 
 
+# normalize_query: menyeragamkan istilah sebelum diproses: sempro/semhas/pdd -> nama lengkap,
+# KP/magang/PKL -> KKP, PI -> Penulisan Ilmiah, non-skripsi -> Tugas Akhir Non Skripsi,
+# "apa itu X" -> "Apa yang dimaksud dengan X".
 def normalize_query(query: str) -> str:
     """
     Normalize common academic terminology.

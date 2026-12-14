@@ -37,11 +37,11 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
 
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-Content-Type-Options"] = "nosniff" #Mencegah browser menebak tipe konten secara otomatis.
+        response.headers["X-Frame-Options"] = "DENY" #Melarang halaman aplikasi ditampilkan di dalam frame atau iframe situs lain.
         # Filter XSS lama di browser sudah dihapus; "0" mematikan sisa perilakunya.
-        response.headers["X-XSS-Protection"] = "0"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["X-XSS-Protection"] = "0" #Mematikan mekanisme XSS filter lama pada browser.
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin" #Mengatur informasi referer yang dikirim browser ketika pengguna berpindah halaman.
         
         settings = get_settings()
         if settings.ENVIRONMENT == "production":

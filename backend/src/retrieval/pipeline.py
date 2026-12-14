@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from src.retrieval.hybrid_search import HybridSearchResult
 
 
+# Konstanta k pada Reciprocal Rank Fusion (RRF): setiap hasil pada peringkat r mendapat skor 1/(k + r).
+# k = 60 adalah nilai umum pada literatur RRF; dipakai saat hasil beberapa kueri (search_queries) digabung.
 MULTI_QUERY_RRF_K = 60
 
 
@@ -37,6 +39,7 @@ MULTI_QUERY_RRF_K = 60
 # ============================================================================
 
 
+# Hasil akhir retrieval: daftar dokumen parent untuk LLM dan penanda apakah hasilnya kosong.
 @dataclass
 class RetrievalResult:
     """Final retrieval result ready for the answer generator."""
@@ -77,6 +80,7 @@ def run_retrieval(
         search_queries: Variasi query dari QueryPlan (bisa lebih dari satu
             jika pertanyaan dipecah). Query pertama menjadi cadangan utama.
     """
+    # Persiapan: baca pengaturan; kueri reranker bawaan = kueri utama; buang kueri kosong/kembar.
     settings = get_settings()
     rerank_query = rerank_query or query
     planned_queries = _normalize_search_queries(query, search_queries)
@@ -103,6 +107,7 @@ def run_retrieval(
     candidate_parents = _filter_candidate_domains(
         parent_results, rerank_query,
     )[: settings.max_parent_for_rerank]
+    # Simpan daftar kandidat parent ke catatan monitoring (untuk diagnosis jawaban).
     set_field(parent_candidates=_serialize_parent_candidates(parent_results))
     logger.debug(
         "Parent candidates: {} → {}",
@@ -118,6 +123,8 @@ def run_retrieval(
     }
 
     # Tahap 5a: reranker mati atau kandidat sedikit -> pakai urutan hybrid
+    # Jika reranker dimatikan di pengaturan (reranker_enabled=False) atau kandidat terlalu sedikit,
+    # urutan hasil hybrid search dipakai langsung.
     if not settings.reranker_enabled or len(candidate_parents) <= settings.min_parent_for_rerank:
         return _finish_without_reranking(candidate_parents, settings, timings)
 
@@ -143,6 +150,7 @@ def _parse_planned_queries(planned_queries: list[str]) -> tuple[list, float]:
     started_at = time.time()
 
     parsed_queries: list[ParsedQuery] = []
+    # Ekstrak filter (panduan/bab) dari tiap kueri; jika gagal, kueri tetap dipakai tanpa filter.
     for planned_query in planned_queries:
         try:
             parsed_queries.append(extract_query_components(planned_query))
@@ -160,6 +168,7 @@ def _parse_planned_queries(planned_queries: list[str]) -> tuple[list, float]:
     parse_time = time.time() - started_at
     end_stage()
 
+    # Catat panduan yang terdeteksi dan hasil self-query untuk monitoring.
     _record_detected_domains(parsed_queries, detect_panduan_type)
     set_field(
         self_query_results=[
@@ -193,6 +202,7 @@ def _run_hybrid_searches(parsed_queries: list) -> tuple[list["HybridSearchResult
     search_errors: list[Exception] = []
     searcher = _get_hybrid_searcher()
 
+    # Jalankan hybrid search untuk tiap kueri; catat kueri mana yang menemukan tiap child (untuk diagnosis).
     for parsed in parsed_queries:
         try:
             batch = searcher.search(
@@ -212,11 +222,13 @@ def _run_hybrid_searches(parsed_queries: list) -> tuple[list["HybridSearchResult
             )
             search_errors.append(exc)
 
+    # Gagal total hanya bila SEMUA kueri gagal; satu kueri gagal masih bisa ditutup kueri lain.
     if search_errors and len(search_errors) == len(parsed_queries):
         raise RetrievalError(
             "Seluruh pencarian retrieval gagal karena dependency tidak tersedia"
         ) from search_errors[-1]
 
+    # Gabungkan hasil beberapa kueri dengan RRF, lalu buang child yang isinya kembar.
     search_results = _deduplicate_equivalent_child_content(
         _merge_search_results(search_batches)
     )
@@ -236,6 +248,8 @@ def _assemble_parent_documents(search_results: list["HybridSearchResult"]) -> tu
     start_stage("parent_assembly")
     started_at = time.time()
 
+    # Child = potongan kecil yang dicari; parent = bagian utuh panduan yang memuat child tersebut.
+    # Yang dikirim ke LLM adalah parent agar konteksnya lengkap.
     try:
         parent_results = _get_parent_child_fetcher().fetch_parents(search_results)
     except Exception as exc:
@@ -369,9 +383,12 @@ def _filter_candidate_domains(parents: list[dict], query: str) -> list[dict]:
     Preserve retrieval order and candidates with missing metadata. If every
     candidate would be discarded, retain the original set for the reranker.
     """
+    # Ambil label panduan yang disebut eksplisit pada pertanyaan (mis. KKP).
     wanted = {_DOMAIN_LABELS[name] for name in explicit_domains(query)}
     if not wanted:
         return parents
+    # Pertahankan parent yang domainnya cocok atau tidak punya metadata domain;
+    # jika semuanya terbuang, kembalikan daftar awal agar jawaban tetap punya bahan.
     matching = [
         parent for parent in parents
         if not parent.get("domain") or parent["domain"] in wanted
@@ -386,11 +403,13 @@ def _select_reranked_documents(
     if not reranked:
         return [], "No documents reranked", 0.0
 
+    # Gerbang bukti: jika skor teratas di bawah batas minimum, tidak ada dokumen yang dipakai.
     top_score = float(reranked[0].get("cross_encoder_score", 0.0))
     minimum_triggered = (
         settings.rerank_min_top_score is not None
         and top_score < settings.rerank_min_top_score
     )
+    # Dokumen lain hanya diterima jika skornya tidak terpaut lebih dari rerank_relative_gap dari skor teratas.
     minimum_score = top_score - settings.rerank_relative_gap
     final_results = (
         []
@@ -401,6 +420,7 @@ def _select_reranked_documents(
             if document.get("cross_encoder_score", 0.0) >= minimum_score
         ][: settings.rerank_top_n]
     )
+    # Beri alasan pada setiap kandidat (diterima atau ditolak karena apa) untuk keperluan diagnosis.
     accepted_ids = {str(item.get("parent_id", "")) for item in final_results}
     for rank, document in enumerate(reranked, start=1):
         if str(document.get("parent_id", "")) in accepted_ids:
@@ -498,6 +518,7 @@ def _normalize_search_queries(
     search_queries: tuple[str, ...] | list[str] | None,
 ) -> tuple[str, ...]:
     """Deduplicate planned queries while preserving their order."""
+    # Jika rencana tidak membawa search_queries, pakai kueri utama saja.
     candidates = search_queries or (primary_query,)
     normalized: list[str] = []
     for candidate in candidates:
@@ -511,9 +532,11 @@ def _merge_search_results(
     search_batches: list[list[HybridSearchResult]],
 ) -> list[HybridSearchResult]:
     """Merge child results using cross-query reciprocal-rank fusion."""
+    # Hanya satu kueri: cukup buang child kembar, skor aslinya dipertahankan.
     if len(search_batches) <= 1:
         return _deduplicate_single_search(search_batches[0] if search_batches else [])
 
+    # best_by_child: hasil terbaik per child; fused_scores: akumulasi skor RRF; first_seen: urutan kemunculan.
     best_by_child: dict[str, HybridSearchResult] = {}
     fused_scores: dict[str, float] = {}
     first_seen: list[str] = []
@@ -529,6 +552,8 @@ def _merge_search_results(
             child_id = str(getattr(result, "child_id", ""))
             if not child_id:
                 continue
+            # Rumus RRF: tiap kemunculan child pada peringkat (rank + 1) menambah skor 1/(60 + rank + 1).
+            # Child yang ditemukan beberapa kueri sekaligus mendapat skor lebih tinggi.
             fused_scores[child_id] = fused_scores.get(child_id, 0.0) + 1.0 / (
                 MULTI_QUERY_RRF_K + rank + 1
             )
@@ -542,10 +567,12 @@ def _merge_search_results(
             ):
                 best_by_child[child_id] = result
 
+    # Ganti skor hybrid dengan skor gabungan RRF.
     for child_id, result in best_by_child.items():
         result.hybrid_score = fused_scores[child_id]
         result.score_source = "multi_query_rrf"
 
+    # Urutkan dari skor tertinggi; bila sama, yang lebih dulu muncul diletakkan di depan.
     stable_order = {child_id: index for index, child_id in enumerate(first_seen)}
     return sorted(
         best_by_child.values(),
@@ -589,7 +616,9 @@ def _deduplicate_equivalent_child_content(
     seen_content: set[tuple[str, str, str]] = set()
     duplicate_count = 0
     for result in search_results:
+        # Samakan huruf kecil/besar dan spasi agar teks yang sama persis terdeteksi kembar.
         normalized = " ".join(result.document.page_content.casefold().split())
+        # Dianggap kembar hanya jika sumber, parent, dan isinya sama.
         identity = (
             str(result.document.metadata.get("source") or ""),
             str(result.parent_id),
@@ -623,6 +652,7 @@ def _skip_reranking(
         len(candidate_parents),
     )
 
+    # Ambil top_n teratas dari urutan hybrid; dict disalin agar data asal tidak berubah.
     final_results = [dict(document) for document in candidate_parents[:top_n]]
 
     for document in final_results:
@@ -720,6 +750,7 @@ def _record_final_retrieval_metrics(
         all_scored_candidates if all_scored_candidates is not None else final_results
     )
 
+    # Tidak ada dokumen: tandai is_no_relevant_doc agar terlihat di monitoring.
     if not final_results:
         set_field(
             is_no_relevant_doc=True,
@@ -732,6 +763,7 @@ def _record_final_retrieval_metrics(
         )
         return
 
+    # Skor cross-encoder hanya ada bila reranker aktif; jika tidak, nilainya None.
     scores = [
         float(document["cross_encoder_score"])
         for document in final_results
