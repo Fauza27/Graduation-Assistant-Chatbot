@@ -1,59 +1,61 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { RefreshCw, Trash2 } from 'lucide-react';
-import { ChunkDetail } from '@/lib/adminTypes';
-import { saveChunk, deleteChunk, ChunkSaveResponse } from '@/lib/adminApi';
-import { changedFields, ChunkFields } from '@/lib/chunkDraft';
+import InfoField from '@/components/InfoField';
+import { deleteChunk, saveChunk } from '@/lib/adminApi';
 import { useAdminStore } from '@/lib/adminStore';
-import ReembedStatusModal from './ReembedStatusModal';
+import type { ChunkDetail, EmbeddingStatus } from '@/lib/adminTypes';
+import { changedFields } from '@/lib/chunkDraft';
+import type { ChunkFields } from '@/lib/chunkDraft';
+import { errorMessage } from '@/lib/errors';
+import { showToast } from '@/lib/toast';
 import DeleteConfirmModal from './DeleteConfirmModal';
+import EmbeddingStatusBadge from './EmbeddingStatusBadge';
+import ReembedStatusModal from './ReembedStatusModal';
 
-interface ChunkEditFormProps {
+const TABS = [{ id: 'metadata', label: 'Metadata' }, { id: 'content', label: 'Content' }] as const;
+
+/**
+ * Formulir sunting satu chunk. Isian awal diambil dari `chunk` sekali saja, jadi
+ * pemanggil memberi `key={chunk.id}` agar isian dimulai ulang saat chunk berganti.
+ */
+export default function ChunkEditForm({ chunk, onChange, onDeleted, layout = 'sidebar' }: {
   chunk: ChunkDetail;
-  /** Hasil simpan beserta kolom yang baru tersimpan, agar induk ikut memperbarui datanya. */
-  onSaved: (result: ChunkSaveResponse & Partial<ChunkFields>) => void;
-  onDeleted?: () => void;
+  /** Dipanggil dengan kolom yang baru berubah di server. */
+  onChange: (changes: Partial<ChunkDetail>) => void;
+  onDeleted: () => void;
   layout?: 'sidebar' | 'full';
-}
-
-// Internal component that will be reset via key prop
-function ChunkEditFormInternal({ chunk, onSaved, onDeleted, layout = 'sidebar' }: ChunkEditFormProps) {
-  const { patchChunkInTree, removeChunkFromTree } = useAdminStore();
-  
-  const [activeTab, setActiveTab] = useState<'metadata' | 'content'>('metadata');
+}) {
+  const setChunkStatus = useAdminStore((state) => state.setChunkStatus);
+  const removeChunk = useAdminStore((state) => state.removeChunk);
+  const [draft, setDraft] = useState<ChunkFields>({ title: chunk.title, pages: chunk.pages, content: chunk.content });
+  const [activeTab, setActiveTab] = useState<(typeof TABS)[number]['id']>('metadata');
   const [isSaving, setIsSaving] = useState(false);
-  const [showReembedModal, setShowReembedModal] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  
-  // Initialize draft state from chunk prop - no useEffect needed!
-  const [titleDraft, setTitleDraft] = useState(chunk.title);
-  const [pagesDraft, setPagesDraft] = useState(chunk.pages);
-  const [contentDraft, setContentDraft] = useState(chunk.content);
-  // Versi yang terakhir tersimpan di server. Diperbarui setelah setiap simpan
-  // berhasil, sehingga mengembalikan teks lama tetap terhitung sebagai perubahan.
-  const [saved, setSaved] = useState<ChunkFields>({
-    title: chunk.title, pages: chunk.pages, content: chunk.content,
-  });
+  const [openModal, setOpenModal] = useState<'reembed' | 'delete' | null>(null);
+  const isSidebar = layout === 'sidebar';
+
+  const edit = (changes: Partial<ChunkFields>) => setDraft((current) => ({ ...current, ...changes }));
+
+  const applyStatus = (embedding_status: EmbeddingStatus, savedFields: Partial<ChunkFields> = {}) => {
+    setChunkStatus(chunk.id, embedding_status);
+    onChange({ ...savedFields, embedding_status });
+  };
 
   const handleSave = async () => {
-    const updates = changedFields({ title: titleDraft, pages: pagesDraft, content: contentDraft }, saved);
-
+    // `chunk` selalu berisi versi terakhir di server karena diperbarui lewat `onChange`.
+    const updates = changedFields(draft, chunk);
     if (Object.keys(updates).length === 0) {
       showToast('Tidak ada perubahan.');
       return;
     }
-
     setIsSaving(true);
     try {
-      const result = await saveChunk(chunk.id, updates);
-      setSaved(prev => ({ ...prev, ...updates }));
-      patchChunkInTree(chunk.id, { embedding_status: result.embedding_status });
-      onSaved({ ...result, ...updates });
-      showToast(result.message);
-    } catch (err: Error | unknown) {
-      const errorMessage = err instanceof Error ? err.message : 'Gagal menyimpan.';
-      showToast(errorMessage);
+      const { message, embedding_status } = await saveChunk(chunk.id, updates);
+      applyStatus(embedding_status, updates);
+      showToast(message);
+    } catch (error) {
+      showToast(errorMessage(error, 'Gagal menyimpan.'));
     } finally {
       setIsSaving(false);
     }
@@ -61,172 +63,98 @@ function ChunkEditFormInternal({ chunk, onSaved, onDeleted, layout = 'sidebar' }
 
   const handleDelete = async () => {
     try {
-      const result = await deleteChunk(chunk.id);
-      removeChunkFromTree(chunk.id, result.parent_deleted);
-      showToast(result.message);
-      setShowDeleteModal(false);
-      if (onDeleted) {
-        onDeleted();
-      }
-    } catch (err: Error | unknown) {
-      const errorMessage = err instanceof Error ? err.message : 'Gagal menghapus chunk.';
-      showToast(errorMessage);
-      throw err; // rethrow to let modal know it failed
+      const { message, parent_deleted } = await deleteChunk(chunk.id);
+      removeChunk(chunk.id, parent_deleted);
+      showToast(message);
+      setOpenModal(null);
+      onDeleted();
+    } catch (error) {
+      showToast(errorMessage(error, 'Gagal menghapus chunk.'));
     }
   };
 
-  // Simple global toast for the admin forms
-  const showToast = (msg: string) => {
-    const existing = document.getElementById('admin-toast');
-    if (existing) existing.remove();
-    const toast = document.createElement('div');
-    toast.id = 'admin-toast';
-    toast.className = 'toast';
-    toast.innerHTML = `<svg class="icon-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>${msg}`;
-    document.body.appendChild(toast);
-    
-    // trigger animation
-    setTimeout(() => toast.classList.add('show'), 10);
-    setTimeout(() => {
-      toast.classList.remove('show');
-      setTimeout(() => toast.remove(), 200);
-    }, 3000);
-  };
-
-  const isSidebar = layout === 'sidebar';
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <div className={isSidebar ? "detail-tabs" : "edit-tabs"}>
-        <button 
-          className={`tab-btn ${activeTab === 'metadata' ? 'active' : ''}`}
-          onClick={() => setActiveTab('metadata')}
-          type="button"
-        >
-          Metadata
-        </button>
-        <button 
-          className={`tab-btn ${activeTab === 'content' ? 'active' : ''}`}
-          onClick={() => setActiveTab('content')}
-          type="button"
-        >
-          Content
-        </button>
+    <div className={`chunk-form ${isSidebar ? '' : 'chunk-form-full'}`}>
+      <div className={isSidebar ? 'detail-tabs' : 'edit-tabs'}>
+        {TABS.map(({ id, label }) => (
+          <button
+            key={id}
+            className={`tab-btn ${activeTab === id ? 'active' : ''}`}
+            onClick={() => setActiveTab(id)}
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, padding: isSidebar ? '16px' : '8px 0 0 0' }}>
-        {activeTab === 'metadata' && (
-          <div className="tabpanel active" style={{ flex: 1 }}>
-            <div className="form-grid">
-              <div className="field span-2">
-                <label>Judul Child Chunk</label>
-                <input 
-                  className="input" 
-                  value={titleDraft} 
-                  onChange={e => setTitleDraft(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>Halaman (Pages)</label>
-                <input 
-                  className="input" 
-                  value={pagesDraft}
-                  onChange={e => setPagesDraft(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label>Status Embedding</label>
-                <div style={{ marginTop: '10px' }}>
-                  {chunk.embedding_status === 'success' && <span className="status-badge status-success">Tersinkronisasi</span>}
-                  {chunk.embedding_status === 'stale' && <span className="status-badge status-warning">Perlu Re-embed</span>}
-                  {chunk.embedding_status === 'failed' && <span className="status-badge status-danger">Gagal</span>}
-                  {chunk.embedding_status === 'pending' && <span className="status-badge status-info">Pending</span>}
-                </div>
-              </div>
-              <div className="field span-2" style={{ marginTop: '6px' }}>
-                <label>Info Parent Chunk (Read-only)</label>
-                <div className="meta-row-2">
-                  <div className="info-field">
-                    <span className="info-label">Domain</span>
-                    <span className="info-value">{chunk.domain}</span>
-                  </div>
-                  <div className="info-field">
-                    <span className="info-label">Dokumen</span>
-                    <span className="info-value">{chunk.source}</span>
-                  </div>
-                  <div className="info-field">
-                    <span className="info-label">Bab</span>
-                    <span className="info-value">{chunk.section}</span>
-                  </div>
-                  <div className="info-field">
-                    <span className="info-label">Parent Title</span>
-                    <span className="info-value">{chunk.parent.title}</span>
-                  </div>
-                </div>
+      <div className="chunk-form-body">
+        {activeTab === 'metadata' ? (
+          <div className="form-grid">
+            <label className="field span-2">
+              <span>Judul Child Chunk</span>
+              <input className="input" value={draft.title} onChange={(event) => edit({ title: event.target.value })} />
+            </label>
+            <label className="field">
+              <span>Halaman (Pages)</span>
+              <input className="input" value={draft.pages} onChange={(event) => edit({ pages: event.target.value })} />
+            </label>
+            <div className="field">
+              <span>Status Embedding</span>
+              <div className="mt-2.5"><EmbeddingStatusBadge status={chunk.embedding_status} /></div>
+            </div>
+            <div className="field span-2 mt-1.5">
+              <span>Info Parent Chunk (Read-only)</span>
+              <div className="meta-row-2">
+                <InfoField label="Domain">{chunk.domain}</InfoField>
+                <InfoField label="Dokumen">{chunk.source}</InfoField>
+                <InfoField label="Bab">{chunk.section}</InfoField>
+                <InfoField label="Parent Title">{chunk.parent.title}</InfoField>
               </div>
             </div>
           </div>
-        )}
-
-        {activeTab === 'content' && (
-          <div className="tabpanel active" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-            <div className="field" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-              <label>Konten Teks</label>
-              <textarea 
-                className="textarea" 
-                style={{ flex: 1, resize: 'none' }}
-                value={contentDraft}
-                onChange={e => setContentDraft(e.target.value)}
-              />
-            </div>
-          </div>
+        ) : (
+          <label className="field chunk-content-field">
+            <span>Konten Teks</span>
+            <textarea
+              className="textarea"
+              value={draft.content}
+              onChange={(event) => edit({ content: event.target.value })}
+            />
+          </label>
         )}
       </div>
 
-      <div className={isSidebar ? "detail-panel-actions" : "edit-actionbar"} style={{ marginTop: 'auto' }}>
-        <button className="btn btn-outline-gray btn-sm" onClick={() => setShowReembedModal(true)} type="button">
+      <div className={isSidebar ? 'detail-panel-actions' : 'edit-actionbar'}>
+        <button
+          className="btn btn-outline-gray btn-sm"
+          onClick={() => setOpenModal('reembed')}
+          type="button"
+          aria-label="Re-embed chunk"
+        >
           <RefreshCw className="icon-sm" />
           {!isSidebar && 'Re-Embed'}
         </button>
-        <button className="btn btn-danger btn-sm" onClick={() => setShowDeleteModal(true)} type="button">
+        <button
+          className="btn btn-danger btn-sm"
+          onClick={() => setOpenModal('delete')}
+          type="button"
+          aria-label="Hapus child chunk"
+        >
           <Trash2 className="icon-sm" />
           {!isSidebar && 'Delete'}
         </button>
-        <button 
-          className="btn btn-primary btn-sm" 
-          style={!isSidebar ? { marginLeft: 'auto', flex: '0 0 auto', padding: '10px 22px' } : undefined} 
-          onClick={handleSave} 
-          disabled={isSaving} 
-          type="button"
-        >
+        <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={isSaving} type="button">
           {isSaving ? 'Menyimpan...' : 'Simpan Perubahan'}
         </button>
       </div>
 
-      {showReembedModal && (
-        <ReembedStatusModal 
-          childId={chunk.id}
-          onDone={(finalStatus) => {
-            patchChunkInTree(chunk.id, { embedding_status: finalStatus });
-            onSaved({ ...saved, embedding_status: finalStatus, message: '', content_changed: false });
-          }}
-          onClose={() => setShowReembedModal(false)}
-        />
+      {openModal === 'reembed' && (
+        <ReembedStatusModal childId={chunk.id} onDone={applyStatus} onClose={() => setOpenModal(null)} />
       )}
-
-      {showDeleteModal && (
-        <DeleteConfirmModal 
-          chunk={chunk}
-          onConfirm={handleDelete}
-          onCancel={() => setShowDeleteModal(false)}
-        />
+      {openModal === 'delete' && (
+        <DeleteConfirmModal chunk={chunk} onConfirm={handleDelete} onCancel={() => setOpenModal(null)} />
       )}
     </div>
   );
-}
-
-// Wrapper component that uses key prop to reset internal state
-export default function ChunkEditForm(props: ChunkEditFormProps) {
-  // Use chunk.id as key to force component remount when chunk changes
-  return <ChunkEditFormInternal key={props.chunk.id} {...props} />;
 }

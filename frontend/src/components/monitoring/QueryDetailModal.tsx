@@ -1,131 +1,59 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import {
-  User,
-  Clock,
-  Layers,
-  Coins,
-  FileSearch,
-} from 'lucide-react';
+import { Clock, Coins, FileSearch, Layers, User } from 'lucide-react';
+import InfoField from '@/components/InfoField';
+import { errorMessage } from '@/lib/errors';
 import { getRequestDetail } from '@/lib/monitoringApi';
-import Dialog from './Dialog';
-import type { RequestDetail } from '@/lib/monitoringTypes';
 import { PIPELINE_STAGE_KEYS, STAGE_LABELS } from '@/lib/monitoringTypes';
+import type { RequestDetail } from '@/lib/monitoringTypes';
 import {
-  deriveDisplayStatus,
-  describeDetailError,
-  formatErrorSource,
-  STATUS_BADGE_CLASS,
-  STATUS_LABEL,
-  formatChannel,
-  formatDomain,
-  fmtDateTime,
-  fmtMs,
-  fmtUsd,
-  fmtThousand,
+  deriveDisplayStatus, describeDetailError, fmtDateTime, fmtMs, fmtThousand, fmtUsd, formatChannel, formatDomain,
+  formatErrorSource, STATUS_BADGE_CLASS, STATUS_LABEL,
 } from '@/lib/monitoringUtils';
+import Dialog from './Dialog';
 import HBarList from './HBarList';
 
-export default function QueryDetailModal({
-  requestId,
-  onClose,
-}: {
-  requestId: string | null;
-  onClose: () => void;
-}) {
-  const [result, setResult] = useState<{
-    id: string;
-    data: RequestDetail | null;
-    error: string | null;
-  } | null>(null);
+export default function QueryDetailModal({ requestId, onClose }: { requestId: string; onClose: () => void }) {
+  const [data, setData] = useState<RequestDetail | null>(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!requestId) return;
-    let cancelled = false;
+    let active = true;
     getRequestDetail(requestId)
-      .then((response) => {
-        if (!cancelled)
-          setResult({ id: requestId, data: response.data, error: null });
-      })
-      .catch((error) => {
-        if (!cancelled)
-          setResult({
-            id: requestId,
-            data: null,
-            error:
-              error instanceof Error
-                ? describeDetailError(error.message)
-                : 'Gagal memuat rincian pertanyaan.',
-          });
-      });
-    return () => {
-      cancelled = true;
-    };
+      .then((response) => { if (active) setData(response.data); })
+      .catch((reason) => { if (active) setError(describeDetailError(errorMessage(reason))); });
+    return () => { active = false; };
   }, [requestId]);
 
-  if (!requestId) return null;
-  const loading = result?.id !== requestId;
-  const data = result?.id === requestId ? result.data : null;
-  const error = result?.id === requestId ? result.error : null;
-  const dstatus = data ? deriveDisplayStatus(data) : null;
+  const displayStatus = data && deriveDisplayStatus(data);
 
   return (
     <Dialog title="Rincian pertanyaan" onClose={onClose} wide>
       <p className="atable-mono">{requestId}</p>
       <div className="modal-body-scroll">
-        {loading && <div className="modal-loading">Memuat rincian…</div>}
+        {!data && !error && <div className="modal-loading">Memuat rincian…</div>}
         {error && <div className="modal-error">{error}</div>}
 
-        {data && dstatus && (
+        {data && displayStatus && (
           <>
             {/* Pertanyaan + identitas */}
             <div className="detail-question-block">
               <p className="detail-question-text">
                 &ldquo;{data.question || '(tidak ada teks pertanyaan)'}&rdquo;
               </p>
-              <span className={`status-badge ${STATUS_BADGE_CLASS[dstatus]}`}>
-                {STATUS_LABEL[dstatus]}
+              <span className={`status-badge ${STATUS_BADGE_CLASS[displayStatus]}`}>
+                {STATUS_LABEL[displayStatus]}
               </span>
             </div>
 
             <div className="detail-info-grid">
-              <div className="info-field">
-                <span className="info-label">
-                  <User style={{ width: 13, height: 13 }} /> Pengguna
-                </span>
-                <span className="info-value">{data.username || '—'}</span>
-              </div>
-              <div className="info-field">
-                <span className="info-label">Sesi</span>
-                <span className="info-value atable-mono">
-                  {data.session_id || '—'}
-                </span>
-              </div>
-              <div className="info-field">
-                <span className="info-label">Kanal</span>
-                <span className="info-value">
-                  {formatChannel(data.channel)}
-                </span>
-              </div>
-              <div className="info-field">
-                <span className="info-label">Panduan</span>
-                <span className="info-value">
-                  {formatDomain(data.domain_detected)}
-                </span>
-              </div>
-              <div className="info-field">
-                <span className="info-label">
-                  <Clock style={{ width: 13, height: 13 }} /> Waktu (WITA)
-                </span>
-                <span className="info-value">
-                  {fmtDateTime(data.created_at)}
-                </span>
-              </div>
-              <div className="info-field">
-                <span className="info-label">Lama proses</span>
-                <span className="info-value">{fmtMs(data.total_ms)}</span>
-              </div>
+              <InfoField label={<><User size={13} /> Pengguna</>}>{data.username || '—'}</InfoField>
+              <InfoField label="Sesi" mono>{data.session_id || '—'}</InfoField>
+              <InfoField label="Kanal">{formatChannel(data.channel)}</InfoField>
+              <InfoField label="Panduan">{formatDomain(data.domain_detected)}</InfoField>
+              <InfoField label={<><Clock size={13} /> Waktu (WITA)</>}>{fmtDateTime(data.created_at)}</InfoField>
+              <InfoField label="Lama proses">{fmtMs(data.total_ms)}</InfoField>
             </div>
 
             {/* Keterangan galat, kalau ada */}
@@ -148,7 +76,7 @@ export default function QueryDetailModal({
             {/* Lama tiap tahap proses */}
             <div className="detail-section">
               <h4>
-                <Layers style={{ width: 14, height: 14 }} /> Lama tiap tahap proses
+                <Layers size={14} /> Lama tiap tahap proses
               </h4>
               <HBarList
                 items={PIPELINE_STAGE_KEYS.map((key) => ({
@@ -165,33 +93,13 @@ export default function QueryDetailModal({
             {data.status === 'success' && (
               <div className="detail-section">
                 <h4>
-                  <Coins style={{ width: 14, height: 14 }} /> Token &amp; Biaya
+                  <Coins size={14} /> Token &amp; Biaya
                 </h4>
                 <div className="detail-info-grid">
-                  <div className="info-field">
-                    <span className="info-label">Token Input</span>
-                    <span className="info-value">
-                      {fmtThousand(data.input_tokens)}
-                    </span>
-                  </div>
-                  <div className="info-field">
-                    <span className="info-label">Token Output</span>
-                    <span className="info-value">
-                      {fmtThousand(data.output_tokens)}
-                    </span>
-                  </div>
-                  <div className="info-field">
-                    <span className="info-label">Biaya LLM</span>
-                    <span className="info-value">
-                      {fmtUsd(data.llm_cost_usd)}
-                    </span>
-                  </div>
-                  <div className="info-field">
-                    <span className="info-label">Biaya Embedding</span>
-                    <span className="info-value">
-                      {fmtUsd(data.embedding_cost_usd, 6)}
-                    </span>
-                  </div>
+                  <InfoField label="Token Input">{fmtThousand(data.input_tokens)}</InfoField>
+                  <InfoField label="Token Output">{fmtThousand(data.output_tokens)}</InfoField>
+                  <InfoField label="Biaya LLM">{fmtUsd(data.llm_cost_usd)}</InfoField>
+                  <InfoField label="Biaya Embedding">{fmtUsd(data.embedding_cost_usd, 6)}</InfoField>
                 </div>
               </div>
             )}
@@ -200,7 +108,7 @@ export default function QueryDetailModal({
             {data.retrieval_detail && data.retrieval_detail.length > 0 && (
               <div className="detail-section">
                 <h4>
-                  <FileSearch style={{ width: 14, height: 14 }} /> Bagian panduan kandidat ({data.retrieval_detail.length})
+                  <FileSearch size={14} /> Bagian panduan kandidat ({data.retrieval_detail.length})
                 </h4>
                 <div className="atable-scroll">
                   <table className="atable atable-compact">
@@ -238,11 +146,8 @@ export default function QueryDetailModal({
             )}
             {data.is_no_relevant_doc && (
               <div className="detail-section">
-                <div className="empty-state" style={{ padding: '18px 14px' }}>
-                  <p style={{ margin: 0 }}>
-                    Tidak ada dokumen relevan yang ditemukan untuk pertanyaan
-                    ini.
-                  </p>
+                <div className="empty-state">
+                  <p>Tidak ada dokumen relevan yang ditemukan untuk pertanyaan ini.</p>
                 </div>
               </div>
             )}

@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { GoogleLogin, CredentialResponse } from '@react-oauth/google';
-import { setAuthToken } from '../../lib/auth';
-import { API_BASE_URL } from '../../lib/apiConfig';
-import { BackendUnavailableError, fetchBackend } from '../../lib/backendAvailability';
-import ServiceStatusNotice, { useServiceStatus } from '../../components/ServiceStatusNotice';
+import BrandMark from '@/components/BrandMark';
+import ServiceStatusNotice, { useServiceStatus } from '@/components/ServiceStatusNotice';
+import { API_BASE_URL } from '@/lib/apiConfig';
+import { setAuthToken } from '@/lib/auth';
+import { BackendUnavailableError, fetchBackend } from '@/lib/backendAvailability';
+import { errorMessage } from '@/lib/errors';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -24,44 +26,27 @@ export default function LoginPage() {
     }
   }, [status, check]);
 
-  const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
+  const handleGoogleSuccess = async ({ credential }: CredentialResponse) => {
+    setIsLoading(true);
+    setErrorMsg('');
     try {
-      setIsLoading(true);
-      setErrorMsg('');
-      
-      // Check if credential exists
-      if (!credentialResponse.credential) {
-        throw new Error('Tidak ada credential dari Google');
-      }
-      
-      const res = await fetchBackend(`${API_BASE_URL}/api/auth/google/verify`, {
+      const response = await fetchBackend(`${API_BASE_URL}/api/auth/google/verify`, {
         method: 'POST',
         // Jika server masih menyala, request ini menunggu sampai server siap.
         signal: AbortSignal.timeout(60_000),
         credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ id_token: credentialResponse.credential }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id_token: credential }),
       });
-
-      if (!res.ok) {
-        throw new Error('Gagal login ke server WCD');
-      }
-
-      const data = await res.json();
-      if (data.access_token) {
-        setAuthToken(data.access_token);
-        router.replace('/chat');
-      } else {
-        throw new Error('Token tidak valid dari server');
-      }
-    } catch (err: Error | unknown) {
-      if (err instanceof BackendUnavailableError) {
+      if (!response.ok) throw new Error('Gagal login ke server WCD');
+      setAuthToken((await response.json()).access_token);
+      router.replace('/chat');
+    } catch (error) {
+      if (error instanceof BackendUnavailableError) {
         markUnavailable();
       } else {
-        console.error('Login error:', err);
-        setErrorMsg(err instanceof Error ? err.message : 'Terjadi kesalahan saat login.');
+        console.error('Login error:', error);
+        setErrorMsg(errorMessage(error, 'Terjadi kesalahan saat login.'));
       }
       setIsLoading(false);
     }
@@ -77,22 +62,18 @@ export default function LoginPage() {
       <div className="login-blob blob-a" />
       <div className="login-blob blob-b" />
       <div className="login-card">
-        <svg className="brand-mark login-mark" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">
-          <circle cx="20" cy="20" r="19" fill="#F5F1FC" stroke="#6D28D9" strokeWidth="1.4" />
-          <circle cx="20" cy="20" r="12.5" fill="none" stroke="#6D28D9" strokeWidth="1.4" />
-          <circle cx="20" cy="20" r="4" fill="#6D28D9" />
-        </svg>
+        <BrandMark className="login-mark" />
         <h1 className="h2">Asisten WCD</h1>
         <p className="body2 login-sub">
           Tanya jawab seputar PI, KKP, Skripsi, dan Jalur Lulus Non Skripsi — khusus mahasiswa STMIK Widya Cipta Dharma.
         </p>
-        
-        {errorMsg && <p className="body2" style={{ color: 'var(--danger)', marginBottom: '10px' }}>{errorMsg}</p>}
+
+        {errorMsg && <p className="body2 login-error">{errorMsg}</p>}
 
         <ServiceStatusNotice status={status} onRetry={check} />
         {/* Tombol langsung tampil; server dibangunkan oleh cek status di atas
             selagi mahasiswa memilih akun Google. */}
-        <div style={{ display: 'flex', justifyContent: 'center', minHeight: '40px' }}>
+        <div className="flex min-h-10 justify-center">
           {isLoading ? (
             <div className="spinner" />
           ) : (

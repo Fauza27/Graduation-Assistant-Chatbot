@@ -5,6 +5,7 @@ import type { FormEvent } from 'react';
 import {
   CircleHelp, Clock, Database, FileSearch, Hourglass, MessagesSquare, ServerCrash, Timer, TriangleAlert,
 } from 'lucide-react';
+import { errorMessage } from '@/lib/errors';
 import { getDomains, getProblems, getSummary, getTopSections } from '@/lib/monitoringApi';
 import type {
   DomainCount, FailureKind, Period, ProblemPage, Section, Summary, TopSections,
@@ -50,7 +51,7 @@ export default function MonitoringPage() {
       .then(([summary, problems, sections, domains]) => {
         if (active) setReport({ summary: summary.data, problems, sections: sections.data, domains: domains.data });
       })
-      .catch((reason) => { if (active) setError(messageOf(reason)); });
+      .catch((reason) => { if (active) setError(errorMessage(reason)); });
     return () => { active = false; };
   }, [period]);
 
@@ -70,7 +71,7 @@ export default function MonitoringPage() {
         problems: { data: [...report.problems.data, ...page.data], next_offset: page.next_offset },
       });
     } catch (reason) {
-      setError(messageOf(reason));
+      setError(errorMessage(reason));
     }
   }
 
@@ -110,7 +111,7 @@ export default function MonitoringPage() {
         </>
       )}
 
-      <QueryDetailModal key={detailId} requestId={detailId} onClose={() => setDetailId(null)} />
+      {detailId && <QueryDetailModal requestId={detailId} onClose={() => setDetailId(null)} />}
     </div>
   );
 }
@@ -219,8 +220,4 @@ function DomainsPanel({ domains, total }: { domains: DomainCount[]; total: numbe
 function sectionName(section: Section): string {
   if (!section.title) return `${section.parent_id} (bagian sudah dihapus)`;
   return `${formatDomain(section.domain)} · ${section.title}`;
-}
-
-function messageOf(reason: unknown): string {
-  return reason instanceof Error ? reason.message : 'Gagal memuat data.';
 }
