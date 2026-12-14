@@ -208,6 +208,7 @@ class RAGGenerator:
         resolved_question: str | None = None,
         ta_guide_unselected: bool = False,
     ) -> dict[str, Any]:
+        """Hasilkan jawaban akhir dari dokumen konteks dan riwayat percakapan."""
         history = conversation_history or []
         resolved_question = resolved_question or question
         logger.info(
@@ -283,6 +284,7 @@ class RAGGenerator:
 
 @lru_cache(maxsize=1)
 def get_rag_generator() -> RAGGenerator:
+    """Penyusun jawaban RAG bersama."""
     return RAGGenerator()
 
 
@@ -455,6 +457,7 @@ def _fit_document_block(document: dict[str, Any], previous_blocks: list[str]) ->
     content = isolate_untrusted_text(document.get("content") or "")
 
     def wrap(text: str) -> str:
+        """Bungkus teks dokumen dengan penanda konteks tak tepercaya."""
         return f"<UNTRUSTED_DOCUMENT>\n{header}\n{text}\n</UNTRUSTED_DOCUMENT>"
 
     def excess_tokens(text: str) -> int:

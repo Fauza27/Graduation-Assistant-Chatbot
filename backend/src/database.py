@@ -13,5 +13,6 @@ from config.settings import get_settings
 
 @lru_cache(maxsize=1)
 def get_supabase_client() -> Client:
+    """Klien Supabase bersama (dibuat sekali lalu dipakai ulang)."""
     settings = get_settings()
     return create_client(settings.supabase_url, settings.supabase_service_key)

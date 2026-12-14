@@ -56,6 +56,7 @@ class ConversationMemory:
 
     @property
     def is_empty(self) -> bool:
+        """True bila belum ada ringkasan maupun pesan."""
         return not self.summary and not self._turns
 
     @property
@@ -69,9 +70,11 @@ class ConversationMemory:
         return len(self._get_complete_exchanges())
 
     def get_last_question(self) -> str | None:
+        """Pertanyaan user terakhir, atau None bila belum ada."""
         return next((turn.content for turn in reversed(self._turns) if turn.role == "user"), None)
 
     def get_last_answer(self) -> str | None:
+        """Jawaban assistant terakhir, atau None bila belum ada."""
         return next(
             (turn.content for turn in reversed(self._turns) if turn.role == "assistant"), None
         )
@@ -94,6 +97,7 @@ class ConversationMemory:
         return "\n".join(lines)
 
     def _get_complete_exchanges(self) -> list[tuple[Turn, Turn]]:
+        """Pasangkan tiap pertanyaan user dengan jawaban assistant berikutnya."""
         exchanges: list[tuple[Turn, Turn]] = []
         pending_user: Turn | None = None
         for turn in self._turns:
@@ -107,6 +111,7 @@ class ConversationMemory:
     # ------------------------------------------------------------------ menambah pesan
 
     def add_user_turn(self, content: str) -> None:
+        """Tambahkan satu pesan dari user."""
         self._turns.append(Turn(role="user", content=content))
 
     def add_assistant_turn(
@@ -115,6 +120,7 @@ class ConversationMemory:
         retrieved_doc_contents: list[str] | None = None,
         sources: list[dict[str, Any]] | None = None,
     ) -> None:
+        """Tambahkan satu jawaban assistant beserta dokumen dan sumbernya."""
         self._turns.append(
             Turn(
                 role="assistant",
@@ -133,6 +139,7 @@ class ConversationMemory:
 
     @property
     def needs_compaction(self) -> bool:
+        """True bila token melebihi batas dan masih ada pesan lama untuk diringkas."""
         return self.history_token_count > self.max_history_tokens and bool(
             self.get_turns_to_summarize()
         )

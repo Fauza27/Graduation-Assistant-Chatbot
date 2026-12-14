@@ -77,6 +77,7 @@ def trace_span(name: str, **attributes: Any) -> Iterator[None]:
 
 
 def current_trace_id() -> str | None:
+    """ID trace yang sedang aktif, atau None bila pelacakan dimatikan."""
     if not get_settings().OTEL_ENABLED:
         return None
     from opentelemetry import trace
@@ -86,6 +87,7 @@ def current_trace_id() -> str | None:
 
 
 def add_current_span_attribute(name: str, value: str) -> None:
+    """Tambahkan atribut pada span yang sedang aktif, bila pelacakan menyala."""
     if not get_settings().OTEL_ENABLED:
         return
     from opentelemetry import trace

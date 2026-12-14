@@ -30,6 +30,7 @@ class ConversationSummarizer:
         self._llm = llm
 
     def summarize(self, existing_summary: str, turns: tuple[Turn, ...]) -> str:
+        """Gabungkan ringkasan lama dan pesan lama menjadi satu ringkasan baru via LLM."""
         transcript = "\n".join(
             f"{'User' if turn.role == 'user' else 'Assistant'}: {turn.content}" for turn in turns
         )
@@ -68,6 +69,7 @@ class ConversationSummarizer:
 
 @lru_cache(maxsize=1)
 def get_conversation_summarizer() -> ConversationSummarizer:
+    """Peringkas percakapan bersama (dibuat sekali)."""
     settings = get_settings()
     llm = create_chat_model(
         settings.llm_model, settings.open_api_key, max_tokens=settings.MEMORY_SUMMARY_MAX_TOKENS

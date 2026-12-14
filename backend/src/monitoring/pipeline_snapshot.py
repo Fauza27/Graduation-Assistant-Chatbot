@@ -1,4 +1,4 @@
-"""Explicit, credential-free configuration and implementation provenance."""
+"""Rekam konfigurasi dan sidik berkas pipeline, tanpa menyentuh kredensial."""
 
 from __future__ import annotations
 
@@ -46,6 +46,7 @@ SOURCE_FILES = (
 
 
 def capture_pipeline_snapshot(settings=None) -> dict:
+    """Potret konfigurasi pipeline dan checksum berkasnya untuk satu request."""
     settings = settings or get_settings()
     return {
         "app_version": settings.VERSION,
@@ -57,5 +58,5 @@ def capture_pipeline_snapshot(settings=None) -> dict:
 
 
 def implementation_checksums() -> dict[str, str]:
-    """Hash only fixed pipeline files; never inspect .env or credentials."""
+    """Hash hanya berkas pipeline tetap; tidak pernah membaca .env atau kredensial."""
     return {name: sha256((PROJECT_ROOT / name).read_bytes()).hexdigest() for name in SOURCE_FILES}

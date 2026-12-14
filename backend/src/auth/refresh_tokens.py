@@ -1,4 +1,4 @@
-"""Opaque refresh-token issuance, rotation, revocation, and cookies."""
+"""Penerbitan, pemutaran, dan pencabutan refresh token buram beserta cookienya."""
 
 from __future__ import annotations
 
@@ -18,23 +18,26 @@ from src.security.browser_origin import require_trusted_origin
 
 
 class InvalidRefreshTokenError(ValueError):
-    """Raised when a refresh token is missing, expired, or already consumed."""
+    """Refresh token tidak ada, kedaluwarsa, atau sudah dipakai."""
 
 
 @dataclass(frozen=True)
 class RotatedRefreshToken:
+    """Hasil pemutaran: token baru dan payload pemiliknya."""
+
     token: str
     payload: dict[str, Any]
 
 
 class RefreshTokenService:
-    """Persist only token hashes; rotate tokens atomically through a DB RPC."""
+    """Simpan hanya hash token; pemutaran dilakukan atomik lewat RPC basis data."""
 
     def __init__(self, supabase: Client):
         self._supabase = supabase
         self._settings = get_settings()
 
     def issue(self, payload: dict[str, Any]) -> str:
+        """Terbitkan refresh token baru, simpan hash-nya, kembalikan token mentahnya."""
         token = _new_token()
         self._supabase.table("auth_refresh_tokens").insert(
             {
@@ -49,10 +52,12 @@ class RefreshTokenService:
         return token
 
     def _new_expiry(self) -> str:
+        """Waktu kedaluwarsa refresh token berikutnya dalam format ISO 8601."""
         lifetime = timedelta(days=self._settings.REFRESH_TOKEN_EXPIRATION_DAYS)
         return (datetime.now(timezone.utc) + lifetime).isoformat()
 
     def rotate(self, token: str) -> RotatedRefreshToken:
+        """Tukar token lama dengan yang baru; token yang dipakai ulang mencabut seluruh keluarganya."""
         current_hash = _hash_token(token)
         result = (
             self._supabase.table("auth_refresh_tokens")
@@ -99,6 +104,7 @@ class RefreshTokenService:
         return RotatedRefreshToken(token=replacement, payload=payload)
 
     def revoke(self, token: str) -> None:
+        """Cabut satu refresh token; kegagalan dicatat, bukan dilempar, agar logout tetap jalan."""
         try:
             self._supabase.rpc(
                 "revoke_refresh_token", {"p_token_hash": _hash_token(token)}
@@ -151,6 +157,7 @@ def revoke_refresh_cookie(
 def set_refresh_cookie(
     response: Response, token: str, role: str = "mahasiswa", *, persistent: bool = True
 ) -> None:
+    """Pasang refresh token sebagai cookie HttpOnly; tanpa persistent menjadi cookie sesi."""
     settings = get_settings()
     max_age = settings.REFRESH_TOKEN_EXPIRATION_DAYS * 24 * 60 * 60 if persistent else None
     response.set_cookie(
@@ -166,6 +173,7 @@ def set_refresh_cookie(
 
 
 def clear_refresh_cookie(response: Response, role: str = "mahasiswa") -> None:
+    """Hapus cookie refresh token."""
     settings = get_settings()
     response.delete_cookie(
         key=refresh_cookie_name(role),
@@ -178,13 +186,16 @@ def clear_refresh_cookie(response: Response, role: str = "mahasiswa") -> None:
 
 
 def refresh_cookie_name(role: str = "mahasiswa") -> str:
+    """Nama cookie refresh token sesuai peran (admin atau mahasiswa)."""
     settings = get_settings()
     return settings.ADMIN_REFRESH_COOKIE_NAME if role == "admin" else settings.REFRESH_COOKIE_NAME
 
 
 def _hash_token(token: str) -> str:
+    """Hash SHA-256 token; hanya hash yang disimpan, bukan tokennya."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def _new_token() -> str:
+    """Buat token acak buram yang aman secara kriptografis."""
     return secrets.token_urlsafe(48)

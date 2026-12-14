@@ -41,6 +41,8 @@ Kembalikan HANYA satu pertanyaan pencarian, tanpa penjelasan atau jawaban.
 
 # Cara pertanyaan diubah: NONE = tidak diubah, RULE = diubah dengan aturan tetap, LLM = ditulis ulang model.
 class RewriteMethod(str, Enum):
+    """Cara pertanyaan ditulis ulang: tanpa perubahan, aturan, atau LLM."""
+
     NONE = "None"
     RULE = "Rule"
     LLM = "LLM"
@@ -64,6 +66,7 @@ class QueryReformulator:
         self._llm = llm or _get_default_llm()
 
     def reformulate(self, message: str, memory: ConversationMemory) -> tuple[str, RewriteMethod]:
+        """Tulis ulang pertanyaan lanjutan menjadi mandiri; coba LLM dulu, lalu cadangan aturan."""
         # Normalisasi istilah; jika tidak ada riwayat atau pertanyaan sudah mandiri, kembalikan apa adanya.
         message = normalize_query(message)
         if not memory.has_prior_context or not needs_rewrite(message):
@@ -166,16 +169,19 @@ class QueryReformulator:
 
 
 def reformulate_query(message: str, memory: ConversationMemory) -> tuple[str, RewriteMethod]:
+    """Tulis ulang pertanyaan memakai reformulator bawaan bersama."""
     return _get_default_reformulator().reformulate(message, memory)
 
 
 @lru_cache(maxsize=1)
 def _get_default_reformulator() -> QueryReformulator:
+    """Reformulator bawaan bersama."""
     return QueryReformulator()
 
 
 @lru_cache(maxsize=1)
 def _get_default_llm() -> ChatOpenAI:
+    """Klien LLM khusus reformulasi, dibatasi keluaran pendek."""
     settings = get_settings()
     return create_chat_model(settings.llm_model, settings.open_api_key, max_tokens=200)
 

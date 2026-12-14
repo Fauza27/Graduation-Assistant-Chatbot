@@ -19,10 +19,12 @@ from src.services.quota_service import check_and_update_quota
 
 
 def build_text_chat_handler() -> MessageHandler:
+    """Handler untuk pesan teks Telegram (bukan perintah)."""
     return MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_chat)
 
 
 async def handle_text_chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Proses pesan teks Telegram: cek kuota, tanyakan ke chatbot, lalu balas."""
     if not update.message:
         return
 
@@ -123,6 +125,7 @@ async def _send_error_message(update: Update, loading_message) -> None:
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Balas perintah /start dengan sapaan selamat datang."""
     user = update.effective_user
 
     await update.message.reply_text(

@@ -13,6 +13,7 @@ from src.bot.handlers import chat_handler
 
 
 def create_bot() -> Application:
+    """Susun aplikasi bot Telegram beserta handler perintah dan pesan."""
     settings = get_settings()
 
     app = ApplicationBuilder().token(settings.TELEGRAM_BOT_TOKEN).concurrent_updates(False).build()
@@ -28,6 +29,7 @@ def create_bot() -> Application:
 
 
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Catat galat tak tertangani dan balas pesan ramah ke pengguna."""
     logger.error("Unhandled exception", exc_info=context.error)
 
     if isinstance(update, Update) and update.effective_message:
@@ -38,10 +40,12 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
 
 
 async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Balas perintah /help dengan teks bantuan."""
     await update.message.reply_text(messages.HELP, parse_mode=ParseMode.HTML)
 
 
 async def post_init(application: Application) -> None:
+    """Daftarkan daftar perintah bot setelah aplikasi siap."""
     await application.bot.set_my_commands(
         [BotCommand("start", "Mulai bot"), BotCommand("help", "Lihat bantuan")]
     )
