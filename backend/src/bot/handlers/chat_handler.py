@@ -1,5 +1,6 @@
 import asyncio
 import html
+from contextlib import suppress
 
 from loguru import logger
 from telegram import Update
@@ -30,8 +31,7 @@ async def handle_text_chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     chat_id = update.effective_chat.id
     user_id = str(update.effective_user.id)
 
-    # G1/G4/G6: `question` (variabel `text`, sudah divalidasi non-kosong di
-    # baris sebelum blok ini) diisi di sini — titik paling awal yang mungkin.
+    # Collector dibuat sedini mungkin supaya penolakan kuota pun mencatat pertanyaannya.
     new_collector(session_id=user_id, channel="telegram", question=text)
     with stage("validation"):
         pass  # Telegram tidak punya tahap validasi; lamanya tercatat 0.
@@ -94,51 +94,30 @@ async def _ask_chatbot(update: Update, text: str, user_id: str) -> dict:
 
 def _format_reply(response: dict) -> str:
     """Susun teks balasan (jawaban + daftar sumber) yang aman untuk HTML Telegram."""
-    reply_text = (response.get("answer", "")).strip()
-    if not reply_text:
-        reply_text = messages.EMPTY_ANSWER_FALLBACK
-
-    # Escape jawaban agar karakter <, >, & tidak memecah parsing HTML Telegram
-    safe_reply = html.escape(reply_text)
-
-    sources = response.get("sources", [])
+    # Tanda <, >, dan & pada jawaban diubah agar tidak dibaca sebagai HTML.
+    reply = html.escape(response.get("answer", "").strip() or messages.EMPTY_ANSWER_FALLBACK)
+    sources = response.get("sources")
     if sources:
-        source_text = "\n\n📚 Sumber:\n"
-        for s in sources:
-            source_text += _format_source_line(s)
-        safe_reply += source_text
-
-    return safe_reply
+        reply += "\n\n📚 Sumber:\n" + "".join(_format_source_line(source) for source in sources)
+    return reply
 
 
 def _format_source_line(source: dict) -> str:
     """Build one source line with HTML-escaped values to avoid Telegram parse errors."""
-    section = source.get("section", "") or ""
-    title = source.get("title", "") or ""
-
+    section = source.get("section") or ""
+    title = source.get("title") or ""
     if section and title and section != title:
-        source_name = f"{section} — {title}"
+        name = f"{section} — {title}"
     else:
-        source_name = title or section or "Buku Panduan"
-
-    panduan_type = detect_panduan_type(source)
-
-    safe_name = html.escape(source_name)
-    safe_panduan = html.escape(panduan_type)
-    return f"  • {safe_name} (Buku Panduan {safe_panduan})\n"
+        name = title or section or "Buku Panduan"
+    return f"  • {html.escape(name)} (Buku Panduan {html.escape(detect_panduan_type(source))})\n"
 
 
 async def _send_error_message(update: Update, loading_message) -> None:
     """Tampilkan pesan error umum; kegagalan mengirimnya diabaikan."""
-    error_text = messages.GENERIC_ERROR
-
-    try:
-        if loading_message is not None:
-            await loading_message.edit_text(error_text, parse_mode=ParseMode.HTML)
-        else:
-            await update.message.reply_text(error_text, parse_mode=ParseMode.HTML)
-    except Exception:
-        pass
+    send = loading_message.edit_text if loading_message else update.message.reply_text
+    with suppress(Exception):
+        await send(messages.GENERIC_ERROR, parse_mode=ParseMode.HTML)
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

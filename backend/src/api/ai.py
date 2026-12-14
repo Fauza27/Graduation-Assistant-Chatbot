@@ -7,7 +7,7 @@ from loguru import logger
 from pydantic import BaseModel, Field, field_validator
 
 from config.settings import get_settings
-from src.auth.jwt_utils import verify_access_token
+from src.auth.access import require_access_token
 from src.monitoring.context import RequestMetricsCollector, clear_current, new_collector, stage
 from src.monitoring.errors import (
     OpenAIServiceError,
@@ -201,37 +201,18 @@ def _identify_user(body: ChatRequest, request: Request) -> tuple[str, str]:
 
 
 def _authenticate_website_user(request: Request) -> tuple[str, str]:
-    """Verifikasi Bearer token dari header Authorization untuk channel website.
-
-    Mengembalikan (mahasiswa_id, username) jika valid; melempar HTTPException
-    (401/403) jika token tidak ada, tidak valid, atau role tidak sesuai.
-    """
-    auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Token Authorization (Bearer) diperlukan")
-
-    token = auth_header[len("Bearer ") :].strip()
-    if not token:
-        raise HTTPException(status_code=401, detail="Empty token")
-
-    payload = verify_access_token(token)
-
-    # Consistent role validation
-    actual_role = payload.get("role")
-    if actual_role != "mahasiswa":
-        logger.warning("[chat] Ditolak: role token bukan mahasiswa ({})", actual_role)
-        raise HTTPException(
-            status_code=403, detail="Role mahasiswa diperlukan untuk mengakses AI Chatbot"
-        )
-
-    mahasiswa_id = payload.get("sub")
-    if not mahasiswa_id:
+    """Periksa token mahasiswa; kembalikan (mahasiswa_id, username)."""
+    payload = require_access_token(
+        request.headers.get("Authorization"),
+        "mahasiswa",
+        missing_detail="Token Authorization (Bearer) diperlukan",
+        role_detail="Role mahasiswa diperlukan untuk mengakses AI Chatbot",
+    )
+    if not payload.get("sub"):
         raise HTTPException(
             status_code=401, detail="Token tidak valid: sub (mahasiswa_id) tidak ditemukan"
         )
-
-    username = payload.get("username", "Mahasiswa")
-    return str(mahasiswa_id), username
+    return str(payload["sub"]), payload.get("username", "Mahasiswa")
 
 
 async def _run_chat_with_deadline(body: ChatRequest, mahasiswa_id: str, username: str) -> dict:

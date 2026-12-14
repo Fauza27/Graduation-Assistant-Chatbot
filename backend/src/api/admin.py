@@ -1,25 +1,29 @@
+"""API admin: login, pohon panduan, dan penyuntingan potongan dokumen (chunk)."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 from supabase import Client
 
 from config.settings import get_settings
-from src.admin import chunk_editor
+from src.admin import chunk_editor, chunk_mutations
 from src.admin.auth import (
     ResourceNotFoundError,
     authenticate_admin,
     get_current_admin,
     issue_admin_token,
 )
-from src.admin.chunk_editor import ChunkConflictError
+from src.admin.chunk_mutations import ChunkConflictError
 from src.auth.refresh_tokens import (
-    InvalidRefreshTokenError,
     RefreshTokenService,
-    clear_refresh_cookie,
+    revoke_refresh_cookie,
+    rotate_refresh_cookie,
     set_refresh_cookie,
 )
-from src.security.browser_origin import require_trusted_origin
+from src.database import get_supabase_client
 from src.services.admin_quota_service import (
     check_admin_login_allowed,
     get_admin_rate_limiter_stats,
@@ -29,7 +33,6 @@ from src.services.admin_quota_service import (
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
 
-# Models
 class AdminLoginRequest(BaseModel):
     username: str
     password: str
@@ -58,37 +61,27 @@ class ChunkSaveRequest(BaseModel):
         description="Konten chunk (maksimal 50000 karakter untuk kompatibilitas embedding model)",
     )
 
-    @field_validator("title")
+    @field_validator("title", "pages", "content")
     @classmethod
-    def validate_title(cls, v: str) -> str:
-        if v is not None and len(v.strip()) == 0:
-            raise ValueError("Title tidak boleh kosong jika diisi")
-        return v.strip() if v else v
-
-    @field_validator("pages")
-    @classmethod
-    def validate_pages(cls, v: str) -> str:
-        if v is not None and len(v.strip()) == 0:
-            raise ValueError("Pages tidak boleh kosong jika diisi")
-        return v.strip() if v else v
+    def reject_blank(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None:
+            return None
+        if not value.strip():
+            raise ValueError(f"{info.field_name.capitalize()} tidak boleh kosong jika diisi")
+        return value.strip()
 
     @field_validator("content")
     @classmethod
-    def validate_content(cls, v: str) -> str:
-        if v is not None:
-            if len(v.strip()) == 0:
-                raise ValueError("Content tidak boleh kosong jika diisi")
-
-            # Check token count estimate (rough approximation: 1 token ≈ 4 characters)
-            estimated_tokens = len(v) / 4
-            if estimated_tokens > 8000:  # Conservative limit for most embedding models
-                raise ValueError(
-                    f"Content terlalu panjang (~{int(estimated_tokens)} tokens estimasi). "
-                    "Maksimal ~8000 tokens untuk kompatibilitas dengan embedding model. "
-                    "Pertimbangkan untuk memecah content menjadi beberapa chunk."
-                )
-
-        return v.strip() if v else v
+    def limit_content_tokens(cls, value: str | None) -> str | None:
+        # Perkiraan kasar: 1 token sekitar 4 karakter; model embedding menerima sekitar 8000 token.
+        estimated_tokens = len(value or "") / 4
+        if estimated_tokens > 8000:
+            raise ValueError(
+                f"Content terlalu panjang (~{int(estimated_tokens)} tokens estimasi). "
+                "Maksimal ~8000 tokens untuk kompatibilitas dengan embedding model. "
+                "Pertimbangkan untuk memecah content menjadi beberapa chunk."
+            )
+        return value
 
 
 class ChunkSaveResponse(BaseModel):
@@ -136,15 +129,25 @@ class ChunkEditStatusResponse(BaseModel):
     reembedded_at: datetime | None = None
 
 
-# Dependencies
 def get_supabase() -> Client:
-    from supabase import create_client
-
-    settings = get_settings()
-    return create_client(settings.supabase_url, settings.supabase_service_key)
+    """Dependency FastAPI: klien Supabase."""
+    return get_supabase_client()
 
 
-# Endpoints
+@contextmanager
+def chunk_errors_as_http() -> Iterator[None]:
+    """Ubah error dari chunk_editor menjadi kode HTTP."""
+    try:
+        yield
+    except ResourceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ChunkConflictError as exc:
+        # Chunk sedang diproses atau baru saja diubah oleh admin lain.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/login", response_model=AdminLoginResponse)
 def login_admin(
     req: AdminLoginRequest,
@@ -152,50 +155,39 @@ def login_admin(
     response: Response,
     supabase: Client = Depends(get_supabase),
 ):
-    # Check rate limiting
     allowed, reason = check_admin_login_allowed(req.username, request)
     if not allowed:
-        # Record the blocked attempt
+        # Percobaan yang ditolak tetap dihitung sebagai kegagalan.
         record_admin_login_attempt(req.username, request, success=False)
         raise HTTPException(status_code=429, detail=f"Rate limit exceeded: {reason}")
 
-    # Attempt authentication
     admin = authenticate_admin(req.username, req.password, supabase)
-
-    # Record attempt result
-    success = admin is not None
-    record_admin_login_attempt(req.username, request, success=success)
-
-    if not success:
+    record_admin_login_attempt(req.username, request, success=admin is not None)
+    if admin is None:
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
-    token = issue_admin_token(admin)
     settings = get_settings()
     if settings.ENABLE_REFRESH_TOKENS:
-        refresh_payload = {
-            "sub": str(admin["admin_id"]),
-            "username": admin["username"],
-            "role": "admin",
-        }
-        set_refresh_cookie(
-            response,
-            RefreshTokenService(supabase).issue({**refresh_payload, "persistent": req.remember_me}),
-            role="admin",
-            persistent=req.remember_me,
+        refresh_token = RefreshTokenService(supabase).issue(
+            {
+                "sub": str(admin["admin_id"]),
+                "username": admin["username"],
+                "role": "admin",
+                "persistent": req.remember_me,
+            }
         )
+        set_refresh_cookie(response, refresh_token, role="admin", persistent=req.remember_me)
     return AdminLoginResponse(
-        access_token=token, expires_in=settings.JWT_EXPIRATION_MINUTES * 60, admin=admin
+        access_token=issue_admin_token(admin),
+        expires_in=settings.JWT_EXPIRATION_MINUTES * 60,
+        admin=admin,
     )
 
 
 @router.post("/logout")
 def logout_admin(request: Request, response: Response, supabase: Client = Depends(get_supabase)):
-    settings = get_settings()
-    require_trusted_origin(request)
-    token = request.cookies.get(settings.ADMIN_REFRESH_COOKIE_NAME)
-    if token and settings.ENABLE_REFRESH_TOKENS:
-        RefreshTokenService(supabase).revoke(token)
-    clear_refresh_cookie(response, role="admin")
+    """Cabut refresh token admin dan hapus cookienya."""
+    revoke_refresh_cookie(request, response, supabase, role="admin")
     return {"message": "Logged out successfully"}
 
 
@@ -203,55 +195,30 @@ def logout_admin(request: Request, response: Response, supabase: Client = Depend
 def refresh_admin_token(
     request: Request, response: Response, supabase: Client = Depends(get_supabase)
 ):
-    """Rotate the admin refresh cookie without requiring an access token."""
-    settings = get_settings()
-    if not settings.ENABLE_REFRESH_TOKENS:
-        raise HTTPException(status_code=503, detail="Refresh token belum diaktifkan")
-    require_trusted_origin(request)
-    token = request.cookies.get(settings.ADMIN_REFRESH_COOKIE_NAME)
-    if not token:
-        raise HTTPException(status_code=401, detail="Refresh token tidak ditemukan")
-    try:
-        rotated = RefreshTokenService(supabase).rotate(token)
-        if rotated.payload.get("role") != "admin":
-            raise InvalidRefreshTokenError("Refresh token tidak sesuai channel")
-    except InvalidRefreshTokenError as exc:
-        clear_refresh_cookie(response, role="admin")
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
-
-    set_refresh_cookie(
-        response,
-        rotated.token,
-        role="admin",
-        persistent=bool(rotated.payload.get("persistent", True)),
-    )
+    """Perpanjang sesi login admin memakai refresh token pada cookie."""
+    payload = rotate_refresh_cookie(request, response, supabase, role="admin")
     return {
         "access_token": issue_admin_token(
-            {"admin_id": rotated.payload["sub"], "username": rotated.payload["username"]}
+            {"admin_id": payload["sub"], "username": payload["username"]}
         ),
         "token_type": "bearer",
-        "expires_in": settings.JWT_EXPIRATION_MINUTES * 60,
+        "expires_in": get_settings().JWT_EXPIRATION_MINUTES * 60,
     }
 
 
-@router.get("/documents")
-def get_knowledge_tree(
-    admin: dict = Depends(get_current_admin), supabase: Client = Depends(get_supabase)
-):
+@router.get("/documents", dependencies=[Depends(get_current_admin)])
+def get_knowledge_tree(supabase: Client = Depends(get_supabase)):
     return chunk_editor.list_knowledge_tree(supabase)
 
 
-@router.get("/chunks/{child_id}", response_model=ChunkDetailResponse)
-def get_chunk(
-    child_id: str,
-    admin: dict = Depends(get_current_admin),
-    supabase: Client = Depends(get_supabase),
-):
-    try:
-        detail = chunk_editor.get_chunk_detail(child_id, supabase)
-        return detail
-    except ResourceNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+@router.get(
+    "/chunks/{child_id}",
+    response_model=ChunkDetailResponse,
+    dependencies=[Depends(get_current_admin)],
+)
+def get_chunk(child_id: str, supabase: Client = Depends(get_supabase)):
+    with chunk_errors_as_http():
+        return chunk_editor.get_chunk_detail(child_id, supabase)
 
 
 @router.put("/chunks/{child_id}", response_model=ChunkSaveResponse)
@@ -261,24 +228,10 @@ def save_chunk(
     admin: dict = Depends(get_current_admin),
     supabase: Client = Depends(get_supabase),
 ):
-    if req.title is None and req.pages is None and req.content is None:
-        raise HTTPException(
-            status_code=400, detail="At least one field must be provided for update"
-        )
-
-    try:
-        result = chunk_editor.save_chunk(
+    with chunk_errors_as_http():
+        return chunk_mutations.save_chunk(
             child_id, admin["sub"], supabase, req.title, req.pages, req.content
         )
-        return result
-    except ChunkConflictError as ce:
-        # Race condition errors - chunk is being processed or concurrent access
-        raise HTTPException(status_code=409, detail=str(ce))
-    except ValueError as ve:
-        # Input validation errors - bad request
-        raise HTTPException(status_code=400, detail=str(ve))
-    except ResourceNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
 
 
 @router.post("/chunks/{child_id}/reembed", response_model=ReembedTriggerResponse)
@@ -288,66 +241,50 @@ def trigger_reembed_chunk(
     admin: dict = Depends(get_current_admin),
     supabase: Client = Depends(get_supabase),
 ):
-    try:
-        result = chunk_editor.trigger_reembed(child_id, admin["sub"], supabase)
-
-        background_tasks.add_task(
-            chunk_editor.process_chunk_reembed,
-            result["log_id"],
-            child_id,
-            result["new_content"],
-            supabase,
-        )
-
-        return ReembedTriggerResponse(
-            log_id=result["log_id"],
-            child_id=child_id,
-            status="processing",
-            message="Proses re-embed berjalan. Cek progres via GET /chunks/{child_id}/edit-status.",
-        )
-    except ChunkConflictError as ce:
-        # Handle idempotency errors and other concurrent access conflicts
-        raise HTTPException(status_code=409, detail=str(ce))
-    except ResourceNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    with chunk_errors_as_http():
+        draft = chunk_mutations.trigger_reembed(child_id, admin["sub"], supabase)
+    background_tasks.add_task(
+        chunk_mutations.process_chunk_reembed,
+        draft["log_id"],
+        child_id,
+        draft["new_content"],
+        supabase,
+    )
+    return ReembedTriggerResponse(
+        log_id=draft["log_id"],
+        child_id=child_id,
+        status="processing",
+        message="Proses re-embed berjalan. Cek progres via GET /chunks/{child_id}/edit-status.",
+    )
 
 
-@router.delete("/chunks/{child_id}", response_model=DeleteResponse)
-def delete_chunk_endpoint(
-    child_id: str,
-    admin: dict = Depends(get_current_admin),
-    supabase: Client = Depends(get_supabase),
-):
-    try:
-        result = chunk_editor.delete_chunk(child_id, supabase)
-        parent_deleted = result["parent_deleted"]
-        msg = "Chunk berhasil dihapus."
-        if parent_deleted:
-            msg += " Parent chunk ini ikut terhapus otomatis karena sudah tidak punya child lagi."
-
-        return DeleteResponse(parent_deleted=parent_deleted, message=msg)
-    except ChunkConflictError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    except ResourceNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+@router.delete(
+    "/chunks/{child_id}", response_model=DeleteResponse, dependencies=[Depends(get_current_admin)]
+)
+def delete_chunk_endpoint(child_id: str, supabase: Client = Depends(get_supabase)):
+    with chunk_errors_as_http():
+        parent_deleted = chunk_mutations.delete_chunk(child_id, supabase)["parent_deleted"]
+    message = "Chunk berhasil dihapus."
+    if parent_deleted:
+        message += " Parent chunk ini ikut terhapus otomatis karena sudah tidak punya child lagi."
+    return DeleteResponse(parent_deleted=parent_deleted, message=message)
 
 
-@router.get("/chunks/{child_id}/edit-status", response_model=ChunkEditStatusResponse)
-def get_chunk_edit_status(
-    child_id: str,
-    admin: dict = Depends(get_current_admin),
-    supabase: Client = Depends(get_supabase),
-):
-    status_dict = chunk_editor.get_edit_status(child_id, supabase)
-    if not status_dict:
+@router.get(
+    "/chunks/{child_id}/edit-status",
+    response_model=ChunkEditStatusResponse,
+    dependencies=[Depends(get_current_admin)],
+)
+def get_chunk_edit_status(child_id: str, supabase: Client = Depends(get_supabase)):
+    status = chunk_editor.get_edit_status(child_id, supabase)
+    if status is None:
         raise HTTPException(status_code=404, detail="No edit history found for this chunk")
+    return status
 
-    return status_dict
 
-
-@router.get("/rate-limiter-stats")
-def get_rate_limiter_stats(admin: dict = Depends(get_current_admin)):
-    """Get admin rate limiter statistics (admin-only endpoint for monitoring)."""
+@router.get("/rate-limiter-stats", dependencies=[Depends(get_current_admin)])
+def get_rate_limiter_stats():
+    """Statistik pembatas percobaan login admin."""
     return {
         "rate_limiter": get_admin_rate_limiter_stats(),
         "message": "Current admin authentication rate limiter status",

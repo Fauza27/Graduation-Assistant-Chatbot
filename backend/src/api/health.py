@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from config.settings import Settings, get_settings
 from src.admin.auth import get_current_admin
+from src.database import get_supabase_client
 from src.services.ai_services import get_session_stats
 
 router = APIRouter(prefix="/health", tags=["health"])
@@ -127,18 +128,10 @@ async def _check_supabase_health(settings: Settings) -> HealthCheck:
     """Check Supabase without blocking FastAPI's event loop."""
 
     async def _ping() -> HealthCheck:
-        from supabase import create_client
-
-        cfg = settings.get_supabase_config()
-        result = await asyncio.to_thread(
-            lambda: (
-                create_client(cfg["url"], cfg["key"])
-                .table(settings.table_parent_chunks)
-                .select("parent_id")
-                .limit(1)
-                .execute()
-            )
+        query = (
+            get_supabase_client().table(settings.table_parent_chunks).select("parent_id").limit(1)
         )
+        result = await asyncio.to_thread(query.execute)
         return {"healthy": True, "data": result.data}
 
     return await _run_health_check(_ping)

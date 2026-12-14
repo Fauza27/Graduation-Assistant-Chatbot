@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import jwt
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 
 from config.settings import get_settings
 
@@ -11,26 +11,20 @@ settings = get_settings()
 
 
 def create_access_token(data: dict) -> str:
-    """
-    Generate JWT access token for user sessions.
-    """
-    to_encode = data.copy()
-
-    # Set expiration
+    """Buat token akses JWT yang berisi `data` dan masa berlakunya."""
     issued_at = datetime.now(timezone.utc)
-    expire = issued_at + timedelta(minutes=settings.JWT_EXPIRATION_MINUTES)
-    to_encode.update({"exp": expire, "iat": issued_at, "jti": str(uuid.uuid4()), "type": "access"})
-
-    # Encode JWT
-    encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
-    return encoded_jwt
+    claims = {
+        **data,
+        "exp": issued_at + timedelta(minutes=settings.JWT_EXPIRATION_MINUTES),
+        "iat": issued_at,
+        "jti": str(uuid.uuid4()),
+        "type": "access",
+    }
+    return jwt.encode(claims, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
 def verify_access_token(token: str) -> dict[str, Any]:
-    """
-    Verify and decode JWT access token.
-    Raises HTTPException if invalid or expired.
-    """
+    """Kembalikan isi token; HTTP 401 bila tidak sah atau kedaluwarsa."""
     try:
         payload = jwt.decode(
             token,
@@ -41,15 +35,10 @@ def verify_access_token(token: str) -> dict[str, Any]:
         if payload.get("type") != "access":
             raise jwt.InvalidTokenError("Unexpected token type")
         return payload
-    except jwt.ExpiredSignatureError:
+    except jwt.PyJWTError as exc:
+        is_expired = isinstance(exc, jwt.ExpiredSignatureError)
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token has expired",
+            status_code=401,
+            detail="Token has expired" if is_expired else "Could not validate credentials",
             headers={"WWW-Authenticate": "Bearer"},
-        )
-    except jwt.PyJWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from exc

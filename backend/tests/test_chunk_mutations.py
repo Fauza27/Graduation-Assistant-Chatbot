@@ -122,7 +122,7 @@ def test_delete_conflict_maps_to_http_409():
         {"code": "40001", "message": "Reembedding in progress"}
     )
     with pytest.raises(HTTPException) as exc:
-        delete_chunk_endpoint("child", admin={"sub": "admin"}, supabase=client)
+        delete_chunk_endpoint("child", supabase=client)
     assert exc.value.status_code == 409
 
 

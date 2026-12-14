@@ -73,7 +73,7 @@ def analyze_document(path: str) -> dict:
         # Line spacing
         if para.paragraph_format.line_spacing is not None:
             spacing = para.paragraph_format.line_spacing
-            if isinstance(spacing, float) or isinstance(spacing, int):
+            if isinstance(spacing, (float, int)):
                 results["line_spacings"][f"{spacing}x"] += 1
             else:
                 results["line_spacings"][f"{pt_to_float(spacing)}pt"] += 1

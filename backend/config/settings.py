@@ -2,32 +2,29 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
-def _find_env_file() -> str:
-    """Cari file .env dari direktori project root."""
-    # Cari dari lokasi file ini ke atas sampai ketemu .env
-    current = Path(__file__).resolve().parent
-    for _ in range(5):  # max 5 level ke atas
-        env_path = current / ".env"
-        if env_path.exists():
-            return str(env_path)
-        current = current.parent
-    return ".env"  # fallback
+# Berkas .env dicari di folder ini lalu naik paling jauh lima tingkat.
+_ENV_FILE = next(
+    (
+        folder / ".env"
+        for folder in list(Path(__file__).resolve().parents)[:5]
+        if (folder / ".env").exists()
+    ),
+    Path(".env"),
+)
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=_find_env_file(), env_file_encoding="utf-8", case_sensitive=False, extra="ignore"
+        env_file=_ENV_FILE, env_file_encoding="utf-8", case_sensitive=False, extra="ignore"
     )
 
     # Application Info
     APP_NAME: str = "Chatbot PI-KKP-TA Assistant"
     VERSION: str = "1.0.0"
     ENVIRONMENT: Literal["development", "staging", "production"] = "development"
-    DEBUG: bool = Field(default=False, description="Enable debug mode")
     CORS_ALLOWED_ORIGINS: list[str] = Field(
         default=[
             "http://localhost:3000",
@@ -176,23 +173,19 @@ class Settings(BaseSettings):
     OTEL_EXPORTER_OTLP_ENDPOINT: str | None = Field(default=None)
     OTEL_EXPORTER_OTLP_HEADERS: str | None = Field(default=None)
 
-    @field_validator("bm25_weight", "dense_weight")
-    @classmethod
-    def validate_weights_sum(cls, v: float, info: ValidationInfo) -> float:
-        """Ensure BM25 and dense weights sum to 1.0"""
-        if info.field_name == "dense_weight" and "bm25_weight" in info.data:
-            bm25_weight = info.data["bm25_weight"]
-            if abs(v + bm25_weight - 1.0) > 0.001:
-                raise ValueError(
-                    f"bm25_weight + dense_weight must equal 1.0, got {bm25_weight + v}"
-                )
-        return v
+    @model_validator(mode="after")
+    def validate_weights_sum(self) -> "Settings":
+        """Bobot pencarian kata dan pencarian makna harus berjumlah 1."""
+        total = self.bm25_weight + self.dense_weight
+        if abs(total - 1.0) > 0.001:
+            raise ValueError(f"bm25_weight + dense_weight must equal 1.0, got {total}")
+        return self
 
     @model_validator(mode="after")
     def validate_memory_token_limits(self) -> "Settings":
         if self.MEMORY_SUMMARY_MAX_TOKENS >= self.MEMORY_MAX_HISTORY_TOKENS:
             raise ValueError(
-                "MEMORY_SUMMARY_MAX_TOKENS harus lebih kecil dari " "MEMORY_MAX_HISTORY_TOKENS"
+                "MEMORY_SUMMARY_MAX_TOKENS harus lebih kecil dari MEMORY_MAX_HISTORY_TOKENS"
             )
         return self
 
@@ -220,25 +213,17 @@ class Settings(BaseSettings):
             )
         if self.JWT_EXPIRATION_MINUTES > 60:
             raise ValueError("JWT_EXPIRATION_MINUTES production maksimal 60 menit")
+        if self.TELEGRAM_WEBHOOK_URL and len(self.TELEGRAM_WEBHOOK_SECRET) < 16:
+            raise ValueError(
+                "TELEGRAM_WEBHOOK_SECRET is required and must be at least 16 chars in production"
+            )
         return self
-
-    @field_validator("TELEGRAM_WEBHOOK_SECRET", mode="after")
-    @classmethod
-    def validate_webhook_secret(cls, value: str, info: ValidationInfo) -> str:
-        """Validate webhook secret for production"""
-        env = info.data.get("ENVIRONMENT", "development")
-        if env == "production" and info.data.get("TELEGRAM_WEBHOOK_URL"):
-            if not value or len(value) < 16:
-                raise ValueError(
-                    "TELEGRAM_WEBHOOK_SECRET is required and must be at least 16 chars in production"
-                )
-        return value
 
     @field_validator("open_api_key", "supabase_service_key", "TELEGRAM_BOT_TOKEN")
     @classmethod
     def validate_required_secrets(cls, value: str) -> str:
         """Ensure required secrets are not empty"""
-        if not value or value.strip() == "":
+        if not value.strip():
             raise ValueError("This field is required and cannot be empty")
         return value.strip()
 
@@ -249,10 +234,6 @@ class Settings(BaseSettings):
             "max_retries": self.openai_max_retries,
             "timeout": self.openai_timeout,
         }
-
-    def get_supabase_config(self) -> dict:
-        """Get Supabase client configuration"""
-        return {"url": self.supabase_url, "key": self.supabase_service_key}
 
     def is_production(self) -> bool:
         """Check if running in production"""

@@ -11,7 +11,7 @@ from src.monitoring.context import RequestMetricsCollector
 
 
 def make_client(monkeypatch, role="admin"):
-    monkeypatch.setattr("src.admin.auth.verify_access_token", lambda _: {"role": role})
+    monkeypatch.setattr("src.auth.access.verify_access_token", lambda _: {"role": role})
     monkeypatch.setattr(
         admin_research, "get_settings", lambda: SimpleNamespace(ENABLE_RESEARCH_REVIEW=True)
     )

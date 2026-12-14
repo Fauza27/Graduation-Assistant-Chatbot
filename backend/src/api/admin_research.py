@@ -1,6 +1,6 @@
 """Admin review of website conversations recorded for the research."""
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -9,9 +9,9 @@ from pydantic import BaseModel, Field
 
 from config.settings import get_settings
 from src.admin.auth import get_current_admin
-from src.api.admin_metrics import _get_supabase_client
+from src.api.admin_metrics import WITA
+from src.database import get_supabase_client as _get_supabase_client
 
-WITA = timezone(timedelta(hours=8))
 PAGE_SIZE = 50
 CODE_PATTERN = r"^P-[0-9]{1,6}$"
 TURN_FIELDS = (

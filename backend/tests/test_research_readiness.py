@@ -30,7 +30,7 @@ def test_http_id_matches_the_recorded_chat_id(monkeypatch):
     app.add_middleware(RequestContextMiddleware)
     app.include_router(ai.router, prefix="/api")
     monkeypatch.setattr(
-        ai, "verify_access_token", lambda _: {"role": "mahasiswa", "sub": "test-user"}
+        "src.auth.access.verify_access_token", lambda _: {"role": "mahasiswa", "sub": "test-user"}
     )
     monkeypatch.setattr(ai, "check_and_update_quota", lambda **_: True)
     recorded = []
@@ -218,7 +218,7 @@ def test_endpoint_reports_session_storage_failure_as_503(monkeypatch):
     app = FastAPI()
     app.include_router(ai.router, prefix="/api")
     monkeypatch.setattr(
-        ai, "verify_access_token", lambda _: {"role": "mahasiswa", "sub": "test-user"}
+        "src.auth.access.verify_access_token", lambda _: {"role": "mahasiswa", "sub": "test-user"}
     )
     monkeypatch.setattr(ai, "check_and_update_quota", lambda **_: True)
     monkeypatch.setattr(ai, "persist_metrics", lambda _: None)

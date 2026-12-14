@@ -181,7 +181,7 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.persist_metrics")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     async def test_invalid_role_persists_metrics(self, mock_verify, mock_persist):
         """Website user dengan role bukan 'mahasiswa' harus 403 dan mem-persist metrics."""
         mock_verify.return_value = {"role": "dosen", "sub": "123"}
@@ -201,7 +201,7 @@ class TestChatEndpoint:
     @pytest.mark.asyncio
     @patch("src.api.ai.persist_metrics")
     @patch("src.api.ai.chat_service")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     @patch("src.api.ai.check_and_update_quota", return_value=True)
     async def test_session_access_error_reaches_global_handler_with_403_metrics(
         self, mock_quota, mock_verify, mock_chat_service, mock_persist
@@ -227,7 +227,7 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.persist_quota_rejection")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     @patch("src.api.ai.check_and_update_quota")
     async def test_quota_rejection_persists_once(self, mock_quota, mock_verify, mock_persist_quota):
         """Jika kuota habis (429), persist_quota_rejection dipanggil dan HTTPException 429 dilempar."""
@@ -250,7 +250,7 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.chat_service")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     @patch("src.services.quota_service._get_supabase_client")
     async def test_unavailable_quota_prevents_chat(self, mock_client, mock_verify, mock_chat):
         mock_verify.return_value = {"role": "mahasiswa", "sub": "mhs-101"}
@@ -298,7 +298,7 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.chat_service")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     @patch("src.api.ai.check_and_update_quota")
     async def test_successful_chat_endpoint(self, mock_quota, mock_verify, mock_chat_service):
         """Jalur sukses mengembalikan ChatResponse dan membersihkan context."""
@@ -322,7 +322,7 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.persist_metrics")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     async def test_unexpected_endpoint_error_persists_500(self, mock_verify, mock_persist):
         """Error tak terduga di endpoint harus dicatat sebagai 500 dan dilempar ke client."""
         mock_verify.side_effect = RuntimeError("Database down")

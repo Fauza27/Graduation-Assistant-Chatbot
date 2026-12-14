@@ -1,3 +1,5 @@
+from contextlib import suppress
+
 from loguru import logger
 from telegram import BotCommand, Update
 from telegram.constants import ParseMode
@@ -27,12 +29,10 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
     logger.error("Unhandled exception", exc_info=context.error)
 
     if isinstance(update, Update) and update.effective_message:
-        try:
+        with suppress(Exception):
             await update.effective_message.reply_text(
                 messages.GENERIC_ERROR, parse_mode=ParseMode.HTML
             )
-        except Exception:
-            pass
 
 
 async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

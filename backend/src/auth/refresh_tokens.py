@@ -9,11 +9,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import Response
+from fastapi import HTTPException, Request, Response
 from loguru import logger
 from supabase import Client
 
 from config.settings import get_settings
+from src.security.browser_origin import require_trusted_origin
 
 
 class InvalidRefreshTokenError(ValueError):
@@ -35,9 +36,6 @@ class RefreshTokenService:
 
     def issue(self, payload: dict[str, Any]) -> str:
         token = _new_token()
-        expires_at = datetime.now(timezone.utc) + timedelta(
-            days=self._settings.REFRESH_TOKEN_EXPIRATION_DAYS
-        )
         self._supabase.table("auth_refresh_tokens").insert(
             {
                 "token_hash": _hash_token(token),
@@ -45,10 +43,14 @@ class RefreshTokenService:
                 "role": str(payload["role"]),
                 "family_id": str(uuid.uuid4()),
                 "token_payload": payload,
-                "expires_at": expires_at.isoformat(),
+                "expires_at": self._new_expiry(),
             }
         ).execute()
         return token
+
+    def _new_expiry(self) -> str:
+        lifetime = timedelta(days=self._settings.REFRESH_TOKEN_EXPIRATION_DAYS)
+        return (datetime.now(timezone.utc) + lifetime).isoformat()
 
     def rotate(self, token: str) -> RotatedRefreshToken:
         current_hash = _hash_token(token)
@@ -72,25 +74,23 @@ class RefreshTokenService:
         if expires_at <= datetime.now(timezone.utc):
             raise InvalidRefreshTokenError("Refresh token kedaluwarsa atau sudah digunakan")
 
-        payload = dict(row.get("token_payload") or {})
-        payload["sub"] = str(row["subject_id"])
-        payload["role"] = str(row["role"])
+        payload = {
+            **(row.get("token_payload") or {}),
+            "sub": str(row["subject_id"]),
+            "role": str(row["role"]),
+        }
 
         replacement = _new_token()
-        replacement_hash = _hash_token(replacement)
-        replacement_expiry = datetime.now(timezone.utc) + timedelta(
-            days=self._settings.REFRESH_TOKEN_EXPIRATION_DAYS
-        )
         rotated = self._supabase.rpc(
             "rotate_refresh_token",
             {
                 "p_current_hash": current_hash,
-                "p_new_hash": replacement_hash,
+                "p_new_hash": _hash_token(replacement),
                 "p_subject_id": payload["sub"],
                 "p_role": payload["role"],
                 "p_family_id": row["family_id"],
                 "p_token_payload": payload,
-                "p_expires_at": replacement_expiry.isoformat(),
+                "p_expires_at": self._new_expiry(),
             },
         ).execute()
         if not rotated.data:
@@ -107,6 +107,45 @@ class RefreshTokenService:
             # Logout tetap menghapus cookie di client. Kegagalan server dicatat
             # agar operator dapat menindaklanjuti tanpa membocorkan token.
             logger.warning("Gagal mencabut refresh token: {}", type(exc).__name__)
+
+
+def rotate_refresh_cookie(
+    request: Request, response: Response, supabase: Client, role: str
+) -> dict[str, Any]:
+    """Tukar refresh token pada cookie dengan yang baru; kembalikan data pemiliknya."""
+    if not get_settings().ENABLE_REFRESH_TOKENS:
+        raise HTTPException(status_code=503, detail="Refresh token belum diaktifkan")
+    require_trusted_origin(request)
+    token = request.cookies.get(refresh_cookie_name(role))
+    if not token:
+        raise HTTPException(status_code=401, detail="Refresh token tidak ditemukan")
+
+    try:
+        rotated = RefreshTokenService(supabase).rotate(token)
+        if rotated.payload["role"] != role:
+            raise InvalidRefreshTokenError("Refresh token tidak sesuai channel")
+    except InvalidRefreshTokenError as exc:
+        clear_refresh_cookie(response, role)
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Refresh token gagal: {}", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Layanan autentikasi tidak tersedia") from exc
+
+    # Hanya login admin tanpa "ingat saya" yang memakai cookie sementara.
+    persistent = bool(rotated.payload.get("persistent", True))
+    set_refresh_cookie(response, rotated.token, role, persistent=persistent)
+    return rotated.payload
+
+
+def revoke_refresh_cookie(
+    request: Request, response: Response, supabase: Client, role: str
+) -> None:
+    """Cabut refresh token saat logout dan hapus cookienya."""
+    require_trusted_origin(request)
+    token = request.cookies.get(refresh_cookie_name(role))
+    if token and get_settings().ENABLE_REFRESH_TOKENS:
+        RefreshTokenService(supabase).revoke(token)
+    clear_refresh_cookie(response, role)
 
 
 def set_refresh_cookie(

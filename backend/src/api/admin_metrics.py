@@ -8,14 +8,12 @@ pertanyaan lewat `request/{request_id}`.
 
 from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
-from functools import lru_cache
 from statistics import median
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from supabase import Client, create_client
 
-from config.settings import get_settings
 from src.admin.auth import get_current_admin
+from src.database import get_supabase_client as _get_supabase_client
 
 WITA = timezone(timedelta(hours=8))
 # Pengumpulan data penelitian dimulai 9 November 2026. Semua pertanyaan sebelum tanggal
@@ -202,10 +200,3 @@ def all_sections() -> list[dict]:
         .select("parent_id,title,section,domain")
         .order("parent_id")
     )
-
-
-@lru_cache(maxsize=1)
-def _get_supabase_client() -> Client:
-    """Satu klien Supabase untuk seluruh proses. Dipakai juga oleh admin_research."""
-    settings = get_settings()
-    return create_client(settings.supabase_url, settings.supabase_service_key)

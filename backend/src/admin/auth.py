@@ -1,9 +1,10 @@
 import bcrypt
-from fastapi import Header, HTTPException
+from fastapi import Header
 from loguru import logger
 from supabase import Client
 
-from src.auth.jwt_utils import create_access_token, verify_access_token
+from src.auth.access import require_access_token
+from src.auth.jwt_utils import create_access_token
 
 
 class ResourceNotFoundError(Exception):
@@ -50,9 +51,7 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
 
 def hash_password(plain_password: str) -> str:
     """Hashes a password using bcrypt."""
-    salt = bcrypt.gensalt()
-    hashed_bytes = bcrypt.hashpw(plain_password.encode("utf-8"), salt)
-    return hashed_bytes.decode("utf-8")
+    return bcrypt.hashpw(plain_password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
 def issue_admin_token(admin: dict) -> str:
@@ -61,25 +60,11 @@ def issue_admin_token(admin: dict) -> str:
     return create_access_token(payload)
 
 
-def get_current_admin(authorization: str = Header(None)) -> dict:
-    """FastAPI dependency to get the current authenticated admin from the token."""
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Invalid or missing authorization header")
-
-    token = authorization[len("Bearer ") :].strip()
-    if not token:
-        raise HTTPException(status_code=401, detail="Empty token")
-
-    payload = verify_access_token(token)
-
-    if not payload:
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
-
-    actual_role = payload.get("role")
-    if actual_role != "admin":
-        raise HTTPException(
-            status_code=403,
-            detail=f"Insufficient permissions: admin role required, got {actual_role}",
-        )
-
-    return payload
+def get_current_admin(authorization: str | None = Header(None)) -> dict:
+    """Dependency FastAPI: isi token admin yang sedang login."""
+    return require_access_token(
+        authorization,
+        "admin",
+        missing_detail="Invalid or missing authorization header",
+        role_detail="Insufficient permissions: admin role required, got {role}",
+    )
