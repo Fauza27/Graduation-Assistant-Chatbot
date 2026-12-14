@@ -1,0 +1,9 @@
+# Dependensi worker ekstraksi pedoman. SENGAJA TERPISAH dari requirements.txt
+# backend utama supaya layanan chatbot tetap ringan (lihat README.md).
+#
+# Docling menarik PyTorch. Agar image tidak membengkak oleh pustaka CUDA, pasang
+# PyTorch versi CPU lebih dulu, baru Docling:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt
+
+docling==2.159.0
