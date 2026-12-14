@@ -13,11 +13,7 @@ from src.services.session_strategy import (
     verify_new_session_id,
     verify_session_owner,
 )
-from src.generation.memory import (
-    ConversationMemory,
-    create_conversation_memory,
-    get_memory_config,
-)
+from src.generation.memory import ConversationMemory, create_conversation_memory, get_memory_config
 from src.services.session_views import build_session_title, serialize_messages
 
 
@@ -29,6 +25,7 @@ DEFAULT_CACHE_SIZE = 50
 @dataclass
 class CachedSession:
     """Session yang disimpan sementara di memory."""
+
     memory: ConversationMemory
     owner_id: Optional[str]
 
@@ -36,6 +33,7 @@ class CachedSession:
 @dataclass(frozen=True)
 class _OwnerLookup:
     """Hasil lookup kepemilikan session dari cache/database."""
+
     found: bool
     owner_id: Optional[str]
 
@@ -48,11 +46,7 @@ class SessionCache:
         self._items: OrderedDict[str, CachedSession] = OrderedDict()
         self._lock = Lock()
 
-    def get(
-        self,
-        session_id: str,
-        owner_id: Optional[str] = None,
-    ) -> Optional[ConversationMemory]:
+    def get(self, session_id: str, owner_id: Optional[str] = None) -> Optional[ConversationMemory]:
         with self._lock:
             session = self._items.get(session_id)
 
@@ -76,24 +70,16 @@ class SessionCache:
             return self._items.get(session_id)
 
     def put(
-        self,
-        session_id: str,
-        memory: ConversationMemory,
-        owner_id: Optional[str] = None,
+        self, session_id: str, memory: ConversationMemory, owner_id: Optional[str] = None
     ) -> None:
         with self._lock:
-            self._items[session_id] = CachedSession(
-                memory=memory,
-                owner_id=owner_id,
-            )
+            self._items[session_id] = CachedSession(memory=memory, owner_id=owner_id)
 
             self._items.move_to_end(session_id)
 
             while len(self._items) > self._capacity:
                 evicted_id, _ = self._items.popitem(last=False)
-                logger.debug(
-                    f"Evicted LRU session {evicted_id} from cache"
-                )
+                logger.debug(f"Evicted LRU session {evicted_id} from cache")
 
     def remove(self, session_id: str) -> None:
         with self._lock:
@@ -129,37 +115,20 @@ class DatabaseSessionStore:
 
     @staticmethod
     def _create_supabase_client() -> Client:
-        return create_client(
-            settings.supabase_url,
-            settings.supabase_service_key,
-        )
+        return create_client(settings.supabase_url, settings.supabase_service_key)
 
     def _test_connection(self) -> None:
         try:
-            (
-                self._supabase
-                .table("conversation_sessions")
-                .select("session_id")
-                .limit(1)
-                .execute()
-            )
+            (self._supabase.table("conversation_sessions").select("session_id").limit(1).execute())
 
-            logger.info(
-                "Database session store initialized successfully"
-            )
+            logger.info("Database session store initialized successfully")
 
         except Exception as exc:
-            logger.error(
-                f"Failed to connect to session database: {exc}"
-            )
-            raise RuntimeError(
-                f"Session database connection failed: {exc}"
-            ) from exc
+            logger.error(f"Failed to connect to session database: {exc}")
+            raise RuntimeError(f"Session database connection failed: {exc}") from exc
 
     def load_memory(
-        self,
-        session_id: str,
-        mahasiswa_id: Optional[str] = None,
+        self, session_id: str, mahasiswa_id: Optional[str] = None
     ) -> ConversationMemory:
         """Ambil memory session dari cache atau database."""
 
@@ -169,10 +138,7 @@ class DatabaseSessionStore:
             logger.debug(f"Session {session_id} loaded from cache")
             return memory
 
-        memory, owner = self._load_from_database(
-            session_id=session_id,
-            mahasiswa_id=mahasiswa_id,
-        )
+        memory, owner = self._load_from_database(session_id=session_id, mahasiswa_id=mahasiswa_id)
 
         if owner.found:
             self._cache.put(session_id, memory, owner.owner_id)
@@ -181,19 +147,12 @@ class DatabaseSessionStore:
         return memory
 
     def _load_from_cache(
-        self,
-        session_id: str,
-        mahasiswa_id: Optional[str],
+        self, session_id: str, mahasiswa_id: Optional[str]
     ) -> Optional[ConversationMemory]:
-        return self._cache.get(
-            session_id=session_id,
-            owner_id=mahasiswa_id,
-        )
+        return self._cache.get(session_id=session_id, owner_id=mahasiswa_id)
 
     def _load_from_database(
-        self,
-        session_id: str,
-        mahasiswa_id: Optional[str],
+        self, session_id: str, mahasiswa_id: Optional[str]
     ) -> tuple[ConversationMemory, _OwnerLookup]:
         """
         Load session dari database.
@@ -205,8 +164,7 @@ class DatabaseSessionStore:
         """
         try:
             result = (
-                self._supabase
-                .table("conversation_sessions")
+                self._supabase.table("conversation_sessions")
                 .select("turns, mahasiswa_id")
                 .eq("session_id", session_id)
                 .single()
@@ -219,15 +177,10 @@ class DatabaseSessionStore:
             # PGRST116 = "The result contains 0 rows" dari PostgREST —
             # ini bukan error, hanya sesi baru.
             if "PGRST116" in exc_str or "contains 0 rows" in exc_str:
-                logger.debug(
-                    f"Session {session_id} not found in database, "
-                    "creating new memory"
-                )
+                logger.debug(f"Session {session_id} not found in database, " "creating new memory")
                 result = None
             else:
-                logger.error(
-                    f"Database error while loading session {session_id}: {exc}"
-                )
+                logger.error(f"Database error while loading session {session_id}: {exc}")
                 raise
 
         data = result.data if result is not None else None
@@ -238,23 +191,14 @@ class DatabaseSessionStore:
 
         owner_id = data.get("mahasiswa_id")
 
-        verify_session_owner(
-            session_owner_id=owner_id,
-            requested_owner_id=mahasiswa_id,
-        )
+        verify_session_owner(session_owner_id=owner_id, requested_owner_id=mahasiswa_id)
 
         turns = data.get("turns")
 
         if not turns:
-            return (
-                create_conversation_memory(),
-                _OwnerLookup(True, owner_id),
-            )
+            return (create_conversation_memory(), _OwnerLookup(True, owner_id))
 
-        memory = ConversationMemory.from_dict(
-            turns,
-            **get_memory_config(),
-        )
+        memory = ConversationMemory.from_dict(turns, **get_memory_config())
 
         return memory, _OwnerLookup(True, owner_id)
 
@@ -262,22 +206,13 @@ class DatabaseSessionStore:
         """Update timestamp tanpa menggagalkan operasi utama."""
 
         try:
-            update = (
-                self._supabase
-                .table("conversation_sessions")
-                .update({
-                    "last_access": datetime.now(
-                        timezone.utc
-                    ).isoformat()
-                })
+            update = self._supabase.table("conversation_sessions").update(
+                {"last_access": datetime.now(timezone.utc).isoformat()}
             )
             _for_session_owner(update, session_id, owner_id).execute()
 
         except Exception as exc:
-            logger.debug(
-                f"Failed to update last_access "
-                f"for {session_id}: {exc}"
-            )
+            logger.debug(f"Failed to update last_access " f"for {session_id}: {exc}")
 
     def save_memory(
         self,
@@ -295,10 +230,7 @@ class DatabaseSessionStore:
             verify_new_session_id(session_id, mahasiswa_id)
 
         payload = self._build_session_payload(
-            session_id=session_id,
-            memory=memory,
-            channel=channel,
-            mahasiswa_id=mahasiswa_id,
+            session_id=session_id, memory=memory, channel=channel, mahasiswa_id=mahasiswa_id
         )
 
         try:
@@ -306,56 +238,42 @@ class DatabaseSessionStore:
             inserted = False
             if not owner_lookup.found:
                 # A concurrent insert with the same ID must not overwrite its owner.
-                inserted = bool(table.upsert(
-                    payload, on_conflict="session_id", ignore_duplicates=True
-                ).execute().data)
+                inserted = bool(
+                    table.upsert(payload, on_conflict="session_id", ignore_duplicates=True)
+                    .execute()
+                    .data
+                )
 
             if not inserted:
                 # Apply the owner check again in the write itself. A cached owner
                 # can become stale if another worker deletes and recreates the ID.
-                update = table.update({
-                    "turns": payload["turns"],
-                    "last_access": payload["last_access"],
-                })
+                update = table.update(
+                    {"turns": payload["turns"], "last_access": payload["last_access"]}
+                )
                 if not _for_session_owner(update, session_id, mahasiswa_id).execute().data:
                     self._cache.remove(session_id)
                     raise SessionAccessError(None, mahasiswa_id)
 
-            self._cache.put(
-                session_id=session_id,
-                memory=memory,
-                owner_id=mahasiswa_id,
-            )
+            self._cache.put(session_id=session_id, memory=memory, owner_id=mahasiswa_id)
 
-            logger.debug(
-                f"Session {session_id} saved "
-                f"with {memory.turn_count} turn(s)"
-            )
+            logger.debug(f"Session {session_id} saved " f"with {memory.turn_count} turn(s)")
 
         except SessionAccessError:
             raise
 
         except Exception as exc:
-            logger.error(
-                f"Failed to save session {session_id}: {exc}"
-            )
+            logger.error(f"Failed to save session {session_id}: {exc}")
             raise
 
     @staticmethod
     def _build_session_payload(
-        session_id: str,
-        memory: ConversationMemory,
-        channel: str,
-        mahasiswa_id: Optional[str],
+        session_id: str, memory: ConversationMemory, channel: str, mahasiswa_id: Optional[str]
     ) -> Dict[str, Any]:
-
         payload = {
             "session_id": session_id,
             "turns": memory.to_dict(),
             "channel": channel,
-            "last_access": datetime.now(
-                timezone.utc
-            ).isoformat(),
+            "last_access": datetime.now(timezone.utc).isoformat(),
         }
 
         if mahasiswa_id:
@@ -363,11 +281,7 @@ class DatabaseSessionStore:
 
         return payload
 
-    def delete_session(
-        self,
-        session_id: str,
-        mahasiswa_id: Optional[str] = None,
-    ) -> bool:
+    def delete_session(self, session_id: str, mahasiswa_id: Optional[str] = None) -> bool:
         """
         Hapus session hanya jika session dimiliki oleh user terkait.
 
@@ -385,8 +299,7 @@ class DatabaseSessionStore:
             return False
 
         verify_session_owner(
-            session_owner_id=owner_lookup.owner_id,
-            requested_owner_id=mahasiswa_id,
+            session_owner_id=owner_lookup.owner_id, requested_owner_id=mahasiswa_id
         )
 
         try:
@@ -406,15 +319,10 @@ class DatabaseSessionStore:
             raise
 
         except Exception as exc:
-            logger.error(
-                f"Failed to delete session {session_id}: {exc}"
-            )
+            logger.error(f"Failed to delete session {session_id}: {exc}")
             return False
 
-    def _get_existing_owner(
-        self,
-        session_id: str,
-    ) -> _OwnerLookup:
+    def _get_existing_owner(self, session_id: str) -> _OwnerLookup:
         """
         Baca status keberadaan dan owner_id sesi dari cache (fast-path)
         atau database (slow-path).
@@ -431,8 +339,7 @@ class DatabaseSessionStore:
         # Slow-path: query database.
         try:
             result = (
-                self._supabase
-                .table("conversation_sessions")
+                self._supabase.table("conversation_sessions")
                 .select("mahasiswa_id")
                 .eq("session_id", session_id)
                 .single()
@@ -447,9 +354,7 @@ class DatabaseSessionStore:
             if "PGRST116" in exc_str or "contains 0 rows" in exc_str:
                 return _OwnerLookup(found=False, owner_id=None)
 
-            logger.error(
-                f"Failed to read owner for session {session_id}: {exc}"
-            )
+            logger.error(f"Failed to read owner for session {session_id}: {exc}")
             raise
 
         if not result.data:
@@ -457,10 +362,7 @@ class DatabaseSessionStore:
 
         return _OwnerLookup(found=True, owner_id=result.data.get("mahasiswa_id"))
 
-    def cleanup_idle_sessions(
-        self,
-        ttl_seconds: Optional[int] = None,
-    ) -> int:
+    def cleanup_idle_sessions(self, ttl_seconds: Optional[int] = None) -> int:
         """Alias lama untuk cleanup cache; ``ttl_seconds`` tidak lagi dipakai."""
         del ttl_seconds
         return self.cleanup_cache()
@@ -476,71 +378,45 @@ class DatabaseSessionStore:
         """Ambil statistik session dari database dan cache."""
 
         try:
-            result = (
-                self._supabase
-                .rpc("get_session_statistics")
-                .execute()
-            )
+            result = self._supabase.rpc("get_session_statistics").execute()
 
-            database_stats = (
-                result.data[0]
-                if result.data
-                else {}
-            )
+            database_stats = result.data[0] if result.data else {}
 
-            return {
-                "storage_type": "database",
-                **database_stats,
-                **self._cache.stats(),
-            }
+            return {"storage_type": "database", **database_stats, **self._cache.stats()}
 
         except Exception as exc:
-            logger.error(
-                f"Failed to get session stats: {exc}"
-            )
+            logger.error(f"Failed to get session stats: {exc}")
             return {"error": str(exc)}
 
-    def log_chat_interaction(
-        self,
-        user_id: str,
-        username: str,
-        question: str,
-        answer: str,
-    ) -> None:
+    def log_chat_interaction(self, user_id: str, username: str, question: str, answer: str) -> None:
         """Simpan log chat tanpa mengganggu alur utama."""
 
         try:
             (
-                self._supabase
-                .table("chat_logs")
-                .insert({
-                    "user_id": user_id,
-                    "username": username,
-                    "question": question,
-                    "answer": answer,
-                })
+                self._supabase.table("chat_logs")
+                .insert(
+                    {
+                        "user_id": user_id,
+                        "username": username,
+                        "question": question,
+                        "answer": answer,
+                    }
+                )
                 .execute()
             )
 
         except Exception as exc:
-            logger.error(
-                f"Gagal menyimpan log chat "
-                f"untuk user {user_id}: {exc}"
-            )
+            logger.error(f"Gagal menyimpan log chat " f"untuk user {user_id}: {exc}")
 
-    def list_sessions_for_user(
-        self,
-        mahasiswa_id: str,
-    ) -> list[dict[str, Any]]:
+    def list_sessions_for_user(self, mahasiswa_id: str) -> list[dict[str, Any]]:
         """
         List all sessions for a specific user through proper interface.
-        
+
         Returns list of session summaries with session_id, title, and last_access.
         """
         try:
             result = (
-                self._supabase
-                .table("conversation_sessions")
+                self._supabase.table("conversation_sessions")
                 .select("session_id, last_access, turns")
                 .eq("mahasiswa_id", mahasiswa_id)
                 .order("last_access", desc=True)
@@ -559,25 +435,20 @@ class DatabaseSessionStore:
             ]
 
         except Exception as exc:
-            logger.error(
-                f"Failed to list sessions for user {mahasiswa_id}: {exc}"
-            )
+            logger.error(f"Failed to list sessions for user {mahasiswa_id}: {exc}")
             return []
 
     def get_session_details_for_user(
-        self,
-        session_id: str,
-        mahasiswa_id: str,
+        self, session_id: str, mahasiswa_id: str
     ) -> dict[str, Any] | None:
         """
         Get detailed session data for a specific user through proper interface.
-        
+
         Returns session details or None if not found/forbidden.
         """
         try:
             result = (
-                self._supabase
-                .table("conversation_sessions")
+                self._supabase.table("conversation_sessions")
                 .select("turns")
                 .eq("session_id", session_id)
                 .eq("mahasiswa_id", mahasiswa_id)
@@ -587,9 +458,7 @@ class DatabaseSessionStore:
             if not result.data:
                 return None
 
-            turns = ConversationMemory.serialized_turns(
-                result.data[0].get("turns")
-            )
+            turns = ConversationMemory.serialized_turns(result.data[0].get("turns"))
             return {"messages": serialize_messages(turns)}
 
         except Exception as exc:

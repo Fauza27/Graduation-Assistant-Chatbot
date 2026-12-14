@@ -16,9 +16,7 @@ from config.settings import get_settings
 from src.monitoring.context import end_stage, set_field, start_stage
 from src.monitoring.pricing import calculate_embedding_cost
 from src.monitoring.errors import RetrievalError
-from src.monitoring.openai_client import (
-    build_instrumented_http_client,
-)
+from src.monitoring.openai_client import build_instrumented_http_client
 from src.retrieval.query_expansion import expand_query_smart
 from src.security.content_safety import text_for_log
 
@@ -31,11 +29,7 @@ EMBEDDING_DIMENSIONS = 2000
 # Konstanta k RRF yang dikirim ke fungsi SQL hybrid_search di Supabase.
 RRF_K_DEFAULT = 60
 # Batas kemiripan minimum untuk cadangan pencarian vektor saja (dense fallback).
-DENSE_FALLBACK_THRESHOLD = getattr(
-    settings,
-    "dense_fallback_threshold",
-    0.3,
-)
+DENSE_FALLBACK_THRESHOLD = getattr(settings, "dense_fallback_threshold", 0.3)
 
 
 # Satu hasil pencarian = satu child chunk beserta skor dan id parent-nya.
@@ -47,9 +41,7 @@ class HybridSearchResult:
     hybrid_score: float
     child_id: str
     parent_id: str
-    score_source: str = field(
-        default="rrf"
-    )
+    score_source: str = field(default="rrf")
 
 
 # HybridSearcher menggabungkan pencarian kata kunci (Full-Text Search/BM25) dan pencarian makna (vektor).
@@ -62,17 +54,10 @@ class HybridSearcher:
     Vector search always uses the original query.
     """
 
-    def __init__(
-        self,
-        supabase_client: Client | None = None,
-    ) -> None:
+    def __init__(self, supabase_client: Client | None = None) -> None:
         # Koneksi ke Supabase (PostgreSQL + pgvector).
-        self._supabase = (
-            supabase_client
-            or create_client(
-                settings.supabase_url,
-                settings.supabase_service_key,
-            )
+        self._supabase = supabase_client or create_client(
+            settings.supabase_url, settings.supabase_service_key
         )
 
         # Model embedding OpenAI untuk mengubah teks pertanyaan menjadi vektor.
@@ -98,25 +83,16 @@ class HybridSearcher:
 
         # top_k = jumlah child yang diminta; bawaannya dari pengaturan retrieval_top_k.
         filters = filters or {}
-        match_count = (
-            top_k
-            if top_k is not None
-            else settings.retrieval_top_k
-        )
+        match_count = top_k if top_k is not None else settings.retrieval_top_k
 
         original_query = query
 
         # Perluasan kueri (sinonim/istilah) hanya untuk pencarian kata kunci; pencarian vektor memakai kueri asli.
-        expanded_query = (
-            expand_query_smart(query)
-            if enable_query_expansion
-            else query
-        )
+        expanded_query = expand_query_smart(query) if enable_query_expansion else query
 
         if expanded_query != original_query:
             logger.info(
-                "Query expansion applied: "
-                "'{}' → '{}'",
+                "Query expansion applied: " "'{}' → '{}'",
                 text_for_log(original_query),
                 text_for_log(expanded_query, preview_length=150),
             )
@@ -129,9 +105,7 @@ class HybridSearcher:
         )
 
         # Ubah pertanyaan menjadi vektor embedding.
-        query_embedding = self._create_embedding(
-            original_query
-        )
+        query_embedding = self._create_embedding(original_query)
 
         # Jika embedding gagal (mis. layanan OpenAI bermasalah), tetap cari dengan kata kunci saja.
         if query_embedding is None:
@@ -141,9 +115,7 @@ class HybridSearcher:
                 original_query,
             )
             rows = self._fts_fallback(
-                expanded_query=expanded_query,
-                filters=filters,
-                match_count=match_count,
+                expanded_query=expanded_query, filters=filters, match_count=match_count
             )
             score_source = "fts_only_fallback"
         else:
@@ -157,96 +129,54 @@ class HybridSearcher:
             )
 
         # Ubah baris dari database menjadi objek HybridSearchResult.
-        results = self._build_results(
-            rows=rows,
-            score_source=score_source,
-        )
+        results = self._build_results(rows=rows, score_source=score_source)
 
-        logger.info(
-            "Hybrid search selesai: "
-            "{} results (source={})",
-            len(results),
-            score_source,
-        )
+        logger.info("Hybrid search selesai: " "{} results (source={})", len(results), score_source)
 
         if results:
-            logger.info(
-                "Top: {} | score={:.4f}",
-                results[0].child_id,
-                results[0].hybrid_score,
-            )
+            logger.info("Top: {} | score={:.4f}", results[0].child_id, results[0].hybrid_score)
 
-        set_field(
-            num_docs_retrieved=len(results)
-        )
+        set_field(num_docs_retrieved=len(results))
 
         return results
 
-    def _create_embedding(
-        self,
-        query: str,
-    ) -> list[float] | None:
+    def _create_embedding(self, query: str) -> list[float] | None:
         """Create query embedding and record usage."""
 
         start_stage("embedding")
         started_at = time.time()
 
         try:
-            embedding = self._embedder.embed_query(
-                query
-            )
+            embedding = self._embedder.embed_query(query)
         except Exception as exc:
-            logger.error(
-                "Gagal menghitung embedding: {}",
-                exc,
-            )
+            logger.error("Gagal menghitung embedding: {}", exc)
             end_stage()
             return None
 
         elapsed = time.time() - started_at
         end_stage()
 
-        logger.info(
-            "[Profile] Query Embedding: {:.2f}s",
-            elapsed,
-        )
+        logger.info("[Profile] Query Embedding: {:.2f}s", elapsed)
 
         # Hitung jumlah token kueri untuk mencatat biaya embedding.
         try:
-            encoder = tiktoken.encoding_for_model(
-                settings.embedding_model
-            )
+            encoder = tiktoken.encoding_for_model(settings.embedding_model)
         except Exception:
-            encoder = tiktoken.get_encoding(
-                "cl100k_base"
-            )
+            encoder = tiktoken.get_encoding("cl100k_base")
 
-        token_count = len(
-            encoder.encode(query)
-        )
+        token_count = len(encoder.encode(query))
 
-        cost = calculate_embedding_cost(
-            settings.embedding_model,
-            token_count,
-        )
+        cost = calculate_embedding_cost(settings.embedding_model, token_count)
 
-        set_field(
-            embedding_tokens=token_count,
-            embedding_cost_usd=cost,
-        )
+        set_field(embedding_tokens=token_count, embedding_cost_usd=cost)
 
         return embedding
 
     def _fts_fallback(
-        self,
-        expanded_query: str,
-        filters: dict[str, str],
-        match_count: int,
+        self, expanded_query: str, filters: dict[str, str], match_count: int
     ) -> list[dict[str, Any]]:
         """Run pure Full-Text Search fallback via search_fts_child_documents RPC."""
-        logger.info(
-            "Fallback ke FTS-only via search_fts_child_documents..."
-        )
+        logger.info("Fallback ke FTS-only via search_fts_child_documents...")
 
         start_stage("retrieval")
         started_at = time.time()
@@ -262,35 +192,24 @@ class HybridSearcher:
                 },
             ).execute()
         except Exception as exc:
-            logger.error(
-                "Fallback FTS search RPC gagal: {}",
-                exc,
-            )
+            logger.error("Fallback FTS search RPC gagal: {}", exc)
             end_stage()
             raise RetrievalError("FTS fallback database RPC gagal") from exc
 
         elapsed = time.time() - started_at
         end_stage()
 
-        logger.info(
-            "[Profile] Supabase FTS Fallback RPC: {:.2f}s",
-            elapsed,
-        )
+        logger.info("[Profile] Supabase FTS Fallback RPC: {:.2f}s", elapsed)
 
         if not response.data:
-            logger.warning(
-                "FTS search fallback tidak menghasilkan dokumen."
-            )
+            logger.warning("FTS search fallback tidak menghasilkan dokumen.")
             return []
 
         normalized_rows: list[dict[str, Any]] = []
         for row in response.data:
             normalized = dict(row)
             # Normalisasi fts_rank ke rrf_score agar seragam dengan output RRF
-            normalized["rrf_score"] = normalized.get(
-                "fts_rank",
-                0.0,
-            )
+            normalized["rrf_score"] = normalized.get("fts_rank", 0.0)
             normalized_rows.append(normalized)
 
         return normalized_rows
@@ -314,12 +233,8 @@ class HybridSearcher:
             "fts_weight": settings.bm25_weight,
             "vector_weight": settings.dense_weight,
             "rrf_k": RRF_K_DEFAULT,
-            "filter_section": filters.get(
-                "section"
-            ),
-            "filter_source": filters.get(
-                "source"
-            ),
+            "filter_section": filters.get("section"),
+            "filter_source": filters.get("source"),
         }
 
         start_stage("retrieval")
@@ -328,49 +243,34 @@ class HybridSearcher:
         hybrid_error: Exception | None = None
         try:
             # Panggil fungsi hybrid_search di Supabase (RPC).
-            response = self._supabase.rpc(
-                "hybrid_search",
-                rpc_params,
-            ).execute()
+            response = self._supabase.rpc("hybrid_search", rpc_params).execute()
 
             rows = response.data or []
 
         except Exception as exc:
-            logger.error(
-                "Hybrid search RPC gagal: {}",
-                exc,
-            )
+            logger.error("Hybrid search RPC gagal: {}", exc)
             hybrid_error = exc
             rows = []
 
         elapsed = time.time() - started_at
         end_stage()
 
-        logger.info(
-            "[Profile] Supabase Hybrid RPC: {:.2f}s",
-            elapsed,
-        )
+        logger.info("[Profile] Supabase Hybrid RPC: {:.2f}s", elapsed)
 
         # Ada hasil -> selesai. Jika kosong, coba cadangan pencarian vektor saja.
         if rows:
             return rows, "rrf"
 
-        logger.warning(
-            "Tidak ada hasil hybrid_search RPC."
-        )
+        logger.warning("Tidak ada hasil hybrid_search RPC.")
 
         try:
             fallback_rows = self._dense_fallback(
-                query_embedding=query_embedding,
-                filters=filters,
-                match_count=match_count,
+                query_embedding=query_embedding, filters=filters, match_count=match_count
             )
         except RetrievalError as exc:
             # Jika hybrid search sebelumnya juga error, laporkan bahwa keduanya gagal.
             if hybrid_error is not None:
-                raise RetrievalError(
-                    "Hybrid dan dense search database RPC gagal"
-                ) from exc
+                raise RetrievalError("Hybrid dan dense search database RPC gagal") from exc
             raise
 
         if not fallback_rows:
@@ -379,17 +279,11 @@ class HybridSearcher:
         return fallback_rows, "dense_fallback"
 
     def _dense_fallback(
-        self,
-        query_embedding: list[float],
-        filters: dict[str, str],
-        match_count: int,
+        self, query_embedding: list[float], filters: dict[str, str], match_count: int
     ) -> list[dict[str, Any]]:
         """Run dense-only search when hybrid returns nothing."""
 
-        logger.info(
-            "Fallback ke dense-only via "
-            "match_child_documents..."
-        )
+        logger.info("Fallback ke dense-only via " "match_child_documents...")
 
         try:
             response = self._supabase.rpc(
@@ -398,26 +292,17 @@ class HybridSearcher:
                     "query_embedding": query_embedding,
                     "match_threshold": DENSE_FALLBACK_THRESHOLD,
                     "match_count": match_count,
-                    "filter_section": filters.get(
-                        "section"
-                    ),
-                    "filter_source": filters.get(
-                        "source"
-                    ),
+                    "filter_section": filters.get("section"),
+                    "filter_source": filters.get("source"),
                 },
             ).execute()
 
         except Exception as exc:
-            logger.error(
-                "Fallback dense search RPC gagal: {}",
-                exc,
-            )
+            logger.error("Fallback dense search RPC gagal: {}", exc)
             raise RetrievalError("Dense fallback database RPC gagal") from exc
 
         if not response.data:
-            logger.warning(
-                "Dense search juga kosong."
-            )
+            logger.warning("Dense search juga kosong.")
             return []
 
         normalized_rows: list[dict[str, Any]] = []
@@ -426,22 +311,14 @@ class HybridSearcher:
             normalized = dict(row)
 
             # Samakan nama kolom skor (similarity -> rrf_score) agar format hasil seragam.
-            normalized["rrf_score"] = normalized.get(
-                "similarity",
-                0.0,
-            )
+            normalized["rrf_score"] = normalized.get("similarity", 0.0)
 
-            normalized_rows.append(
-                normalized
-            )
+            normalized_rows.append(normalized)
 
         return normalized_rows
 
     @staticmethod
-    def _build_results(
-        rows: list[dict[str, Any]],
-        score_source: str,
-    ) -> list[HybridSearchResult]:
+    def _build_results(rows: list[dict[str, Any]], score_source: str) -> list[HybridSearchResult]:
         """Convert database rows into typed search results."""
 
         results: list[HybridSearchResult] = []
@@ -449,55 +326,23 @@ class HybridSearcher:
         for row in rows:
             # Simpan isi child dan metadata (judul, bab, halaman, sumber) dalam objek Document LangChain.
             document = Document(
-                page_content=row.get(
-                    "content",
-                    "",
-                ),
+                page_content=row.get("content", ""),
                 metadata={
-                    "child_id": row.get(
-                        "id",
-                        "",
-                    ),
-                    "parent_id": row.get(
-                        "parent_id",
-                        "",
-                    ),
-                    "title": row.get(
-                        "title",
-                        "",
-                    ),
-                    "section": row.get(
-                        "section",
-                        "",
-                    ),
-                    "pages": row.get(
-                        "pages",
-                        [],
-                    ),
-                    "source": row.get(
-                        "source",
-                        "",
-                    ),
+                    "child_id": row.get("id", ""),
+                    "parent_id": row.get("parent_id", ""),
+                    "title": row.get("title", ""),
+                    "section": row.get("section", ""),
+                    "pages": row.get("pages", []),
+                    "source": row.get("source", ""),
                 },
             )
 
             results.append(
                 HybridSearchResult(
                     document=document,
-                    hybrid_score=float(
-                        row.get(
-                            "rrf_score",
-                            0.0,
-                        )
-                    ),
-                    child_id=row.get(
-                        "id",
-                        "",
-                    ),
-                    parent_id=row.get(
-                        "parent_id",
-                        "",
-                    ),
+                    hybrid_score=float(row.get("rrf_score", 0.0)),
+                    child_id=row.get("id", ""),
+                    parent_id=row.get("parent_id", ""),
                     score_source=score_source,
                 )
             )

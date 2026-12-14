@@ -106,10 +106,7 @@ def analyze_document(path: str) -> dict:
 
         # Deteksi heading styles
         if para.style and "heading" in para.style.name.lower():
-            results["headings"].append({
-                "level": para.style.name,
-                "text": text[:80],
-            })
+            results["headings"].append({"level": para.style.name, "text": text[:80]})
 
     # Hitung gambar (inline shapes)
     for rel in doc.part.rels.values():

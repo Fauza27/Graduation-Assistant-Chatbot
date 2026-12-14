@@ -47,9 +47,7 @@ def mock_openai_client():
     """Mock OpenAI client"""
     client = Mock()
     client.embeddings = Mock()
-    client.embeddings.create = AsyncMock(
-        return_value=Mock(data=[Mock(embedding=[0.1] * 1536)])
-    )
+    client.embeddings.create = AsyncMock(return_value=Mock(data=[Mock(embedding=[0.1] * 1536)]))
     client.chat = Mock()
     client.chat.completions = Mock()
     client.chat.completions.create = AsyncMock(
@@ -63,9 +61,7 @@ def mock_supabase_client():
     """Mock Supabase client"""
     client = Mock()
     client.table = Mock(
-        return_value=Mock(
-            select=Mock(return_value=Mock(execute=Mock(return_value=Mock(data=[]))))
-        )
+        return_value=Mock(select=Mock(return_value=Mock(execute=Mock(return_value=Mock(data=[])))))
     )
     return client
 

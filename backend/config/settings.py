@@ -20,10 +20,7 @@ def _find_env_file() -> str:
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=_find_env_file(),
-        env_file_encoding="utf-8",
-        case_sensitive=False,
-        extra="ignore",
+        env_file=_find_env_file(), env_file_encoding="utf-8", case_sensitive=False, extra="ignore"
     )
 
     # Application Info
@@ -39,15 +36,13 @@ class Settings(BaseSettings):
             "http://127.0.0.1:3001",
         ]
     )
-    CORS_ALLOWED_ORIGIN_REGEX: str = Field(
-        default=r"https://rag-chatbot-.*\.vercel\.app"
-    )
+    CORS_ALLOWED_ORIGIN_REGEX: str = Field(default=r"https://rag-chatbot-.*\.vercel\.app")
 
     # OpenAI Configuration
     open_api_key: str = Field(..., description="OpenAI API Key")
     llm_model: str = Field(default="gpt-6-luna", description="LLM model to use")
     embedding_model: str = Field(default="text-embedding-3-large", description="Embedding model")
-    
+
     # OpenAI Rate Limiting
     openai_max_retries: int = Field(default=3, ge=1, le=10)
     openai_timeout: int = Field(default=60, ge=10, le=300)
@@ -62,24 +57,41 @@ class Settings(BaseSettings):
     table_mahasiswa_accounts: str = Field(default="mahasiswa_accounts")
 
     # Retrieval Configuration
-    retrieval_top_k: int = Field(default=30, ge=5, le=100, description="Number of chunks to retrieve")
-    reranker_enabled: bool = Field(default=False, description="Use cross-encoder reranking after hybrid search")
-    rerank_top_n: int = Field(default=8, ge=3, le=20, description="Number of documents after reranking")
-    max_parent_for_rerank: int = Field(default=8, ge=3, le=50, description="Max parents to send to reranker")
-    min_parent_for_rerank: int = Field(default=3, ge=1, le=10, description="Min parents required to trigger reranker")
+    retrieval_top_k: int = Field(
+        default=30, ge=5, le=100, description="Number of chunks to retrieve"
+    )
+    reranker_enabled: bool = Field(
+        default=False, description="Use cross-encoder reranking after hybrid search"
+    )
+    rerank_top_n: int = Field(
+        default=8, ge=3, le=20, description="Number of documents after reranking"
+    )
+    max_parent_for_rerank: int = Field(
+        default=8, ge=3, le=50, description="Max parents to send to reranker"
+    )
+    min_parent_for_rerank: int = Field(
+        default=3, ge=1, le=10, description="Min parents required to trigger reranker"
+    )
     rerank_min_top_score: float | None = Field(
         default=None,
         description="Optional calibrated rejection threshold; raw reranker scores are not answerability probabilities",
     )
-    rerank_relative_gap: float = Field(default=2.5, description="Adaptive gap from top score to keep documents")
-    bm25_weight: float = Field(default=0.4, ge=0.0, le=1.0, description="BM25 weight in hybrid search")
+    rerank_relative_gap: float = Field(
+        default=2.5, description="Adaptive gap from top score to keep documents"
+    )
+    bm25_weight: float = Field(
+        default=0.4, ge=0.0, le=1.0, description="BM25 weight in hybrid search"
+    )
     dense_weight: float = Field(default=0.6, ge=0.0, le=1.0, description="Dense search weight")
-    dense_fallback_threshold: float = Field(default=0.3, ge=0.0, le=1.0, description="Minimum similarity threshold for dense-only fallback search")
+    dense_fallback_threshold: float = Field(
+        default=0.3,
+        ge=0.0,
+        le=1.0,
+        description="Minimum similarity threshold for dense-only fallback search",
+    )
 
     # Evaluation Configuration
-    EVALUATION_DOCUMENT_MANIFEST: str = Field(
-        default="config/evaluation_documents.yaml"
-    )
+    EVALUATION_DOCUMENT_MANIFEST: str = Field(default="config/evaluation_documents.yaml")
     EVALUATION_AGENT_ENABLED: bool = Field(default=False)
     ENABLE_RESEARCH_REVIEW: bool = Field(default=False)
 
@@ -89,22 +101,33 @@ class Settings(BaseSettings):
     MAX_CONTEXT_TOKENS: int = Field(default=12000, ge=1000, le=100000)
 
     # Hugging Face (Optional)
-    hf_token: Optional[str] = Field(default=None, description="Hugging Face token for private models")
+    hf_token: Optional[str] = Field(
+        default=None, description="Hugging Face token for private models"
+    )
 
     # Telegram Bot Configuration
     TELEGRAM_BOT_TOKEN: str = Field(..., description="Telegram bot token")
     TELEGRAM_WEBHOOK_URL: str = Field(default="", description="Webhook URL for production")
     TELEGRAM_WEBHOOK_SECRET: str = Field(default="", description="Webhook secret")
     TELEGRAM_WEBHOOK_PATH: str = Field(default="/api/telegram/webhook")
-    
+
     # Rate Limiting
-    RATE_LIMIT_REQUESTS: int = Field(default=100, ge=1, le=100, description="Requests per day per user")
-    TIMEZONE: str = Field(default="Asia/Makassar", description="Zona waktu aplikasi untuk kuota & tanggal (default: Asia/Makassar / WITA)")
-    
+    RATE_LIMIT_REQUESTS: int = Field(
+        default=100, ge=1, le=100, description="Requests per day per user"
+    )
+    TIMEZONE: str = Field(
+        default="Asia/Makassar",
+        description="Zona waktu aplikasi untuk kuota & tanggal (default: Asia/Makassar / WITA)",
+    )
+
     # Authentication Configuration
-    JWT_SECRET_KEY: str = Field(default="super-secret-key-change-in-production", description="Secret key for JWT generation")
+    JWT_SECRET_KEY: str = Field(
+        default="super-secret-key-change-in-production", description="Secret key for JWT generation"
+    )
     JWT_ALGORITHM: str = Field(default="HS256", description="Algorithm for JWT generation")
-    JWT_EXPIRATION_MINUTES: int = Field(default=30, ge=5, le=10080, description="JWT access-token expiration time in minutes")
+    JWT_EXPIRATION_MINUTES: int = Field(
+        default=30, ge=5, le=10080, description="JWT access-token expiration time in minutes"
+    )
     JWT_CLOCK_SKEW_SECONDS: int = Field(default=30, ge=0, le=300)
     ENABLE_REFRESH_TOKENS: bool = Field(default=False)
     REFRESH_TOKEN_EXPIRATION_DAYS: int = Field(default=14, ge=1, le=90)
@@ -117,11 +140,13 @@ class Settings(BaseSettings):
     # Performance Settings
     MAX_CONCURRENT_REQUESTS: int = Field(default=10, ge=1, le=50)
     REQUEST_TIMEOUT: int = Field(default=30, ge=10, le=120)
-    
+
     # Memory Management
     MAX_ACTIVE_SESSIONS: int = Field(default=1000, ge=100, le=10000)
     SESSION_CLEANUP_INTERVAL: int = Field(default=3600, ge=300, le=7200)  # seconds
-    USE_DATABASE_SESSIONS: bool = Field(default=True, description="Use database-backed sessions instead of in-memory")
+    USE_DATABASE_SESSIONS: bool = Field(
+        default=True, description="Use database-backed sessions instead of in-memory"
+    )
     MEMORY_MAX_HISTORY_TOKENS: int = Field(
         default=2500,
         ge=500,
@@ -142,7 +167,9 @@ class Settings(BaseSettings):
     )
 
     # Monitoring & Observability
-    ENABLE_REQUEST_METRICS: bool = Field(default=True, description="Aktifkan pencatatan request_metrics")
+    ENABLE_REQUEST_METRICS: bool = Field(
+        default=True, description="Aktifkan pencatatan request_metrics"
+    )
 
     # Distributed tracing. Tanpa OTEL_EXPORTER_OTLP_ENDPOINT, span tetap
     # tersedia di process dan tidak dikirim ke layanan eksternal.
@@ -158,15 +185,16 @@ class Settings(BaseSettings):
         if info.field_name == "dense_weight" and "bm25_weight" in info.data:
             bm25_weight = info.data["bm25_weight"]
             if abs(v + bm25_weight - 1.0) > 0.001:
-                raise ValueError(f"bm25_weight + dense_weight must equal 1.0, got {bm25_weight + v}")
+                raise ValueError(
+                    f"bm25_weight + dense_weight must equal 1.0, got {bm25_weight + v}"
+                )
         return v
 
     @model_validator(mode="after")
     def validate_memory_token_limits(self) -> "Settings":
         if self.MEMORY_SUMMARY_MAX_TOKENS >= self.MEMORY_MAX_HISTORY_TOKENS:
             raise ValueError(
-                "MEMORY_SUMMARY_MAX_TOKENS harus lebih kecil dari "
-                "MEMORY_MAX_HISTORY_TOKENS"
+                "MEMORY_SUMMARY_MAX_TOKENS harus lebih kecil dari " "MEMORY_MAX_HISTORY_TOKENS"
             )
         return self
 
@@ -182,36 +210,30 @@ class Settings(BaseSettings):
         if self.ENVIRONMENT != "production":
             return self
 
-        insecure_defaults = {
-            "super-secret-key-change-in-production",
-            "change-me",
-            "secret",
-        }
+        insecure_defaults = {"super-secret-key-change-in-production", "change-me", "secret"}
         if (
             self.JWT_SECRET_KEY.strip().lower() in insecure_defaults
             or len(self.JWT_SECRET_KEY.encode("utf-8")) < 32
         ):
-            raise ValueError(
-                "JWT_SECRET_KEY production wajib unik dan minimal 32 byte"
-            )
+            raise ValueError("JWT_SECRET_KEY production wajib unik dan minimal 32 byte")
         if not self.ENABLE_REFRESH_TOKENS:
             raise ValueError(
                 "ENABLE_REFRESH_TOKENS wajib aktif di production setelah migration auth dijalankan"
             )
         if self.JWT_EXPIRATION_MINUTES > 60:
-            raise ValueError(
-                "JWT_EXPIRATION_MINUTES production maksimal 60 menit"
-            )
+            raise ValueError("JWT_EXPIRATION_MINUTES production maksimal 60 menit")
         return self
 
-    @field_validator("TELEGRAM_WEBHOOK_SECRET", mode='after')
+    @field_validator("TELEGRAM_WEBHOOK_SECRET", mode="after")
     @classmethod
     def validate_webhook_secret(cls, value: str, info: ValidationInfo) -> str:
         """Validate webhook secret for production"""
         env = info.data.get("ENVIRONMENT", "development")
         if env == "production" and info.data.get("TELEGRAM_WEBHOOK_URL"):
             if not value or len(value) < 16:
-                raise ValueError("TELEGRAM_WEBHOOK_SECRET is required and must be at least 16 chars in production")
+                raise ValueError(
+                    "TELEGRAM_WEBHOOK_SECRET is required and must be at least 16 chars in production"
+                )
         return value
 
     @field_validator("open_api_key", "supabase_service_key", "TELEGRAM_BOT_TOKEN")
@@ -232,14 +254,12 @@ class Settings(BaseSettings):
 
     def get_supabase_config(self) -> dict:
         """Get Supabase client configuration"""
-        return {
-            "url": self.supabase_url,
-            "key": self.supabase_service_key,
-        }
+        return {"url": self.supabase_url, "key": self.supabase_service_key}
 
     def is_production(self) -> bool:
         """Check if running in production"""
         return self.ENVIRONMENT == "production"
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

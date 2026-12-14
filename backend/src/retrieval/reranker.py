@@ -26,40 +26,27 @@ class CrossEncoderReranker:
     _model_lock = threading.Lock()
 
     def __init__(
-        self,
-        model_name: str | None = None,
-        max_content_chars: int = DEFAULT_MAX_CONTENT_CHARS,
+        self, model_name: str | None = None, max_content_chars: int = DEFAULT_MAX_CONTENT_CHARS
     ) -> None:
         settings = get_settings()
 
         self.model_name = model_name or settings.cross_encoder_model
 
         self.top_n = settings.rerank_top_n
-        self.max_content_chars = max(
-            1,
-            max_content_chars,
-        )
+        self.max_content_chars = max(1, max_content_chars)
 
         self._configure_huggingface_token(settings.hf_token)
 
     @staticmethod
-    def _configure_huggingface_token(
-        hf_token: str | None,
-    ) -> None:
+    def _configure_huggingface_token(hf_token: str | None) -> None:
         """Configure Hugging Face authentication when available."""
 
         if not hf_token:
             return
 
-        os.environ.setdefault(
-            "HF_TOKEN",
-            hf_token,
-        )
+        os.environ.setdefault("HF_TOKEN", hf_token)
 
-        os.environ.setdefault(
-            "HUGGINGFACE_HUB_TOKEN",
-            hf_token,
-        )
+        os.environ.setdefault("HUGGINGFACE_HUB_TOKEN", hf_token)
 
     def warmup(self) -> None:
         """Pre-warm the model into memory to avoid cold start delays."""
@@ -94,9 +81,7 @@ class CrossEncoderReranker:
         scored_documents = [dict(document) for document in documents]
 
         pairs, truncated_count = self._build_pairs(
-            query=query,
-            documents=scored_documents,
-            content_key=content_key,
+            query=query, documents=scored_documents, content_key=content_key
         )
 
         if truncated_count:
@@ -107,32 +92,20 @@ class CrossEncoderReranker:
                 self.max_content_chars,
             )
 
-        logger.info(
-            "Cross-encoder scoring {} pair(s)...",
-            len(pairs),
-        )
+        logger.info("Cross-encoder scoring {} pair(s)...", len(pairs))
 
         scores = model.predict(pairs)
 
-        self._attach_scores(
-            documents=scored_documents,
-            scores=scores,
-        )
+        self._attach_scores(documents=scored_documents, scores=scores)
 
         scored_documents.sort(
-            key=lambda document: document.get(
-                "cross_encoder_score",
-                0.0,
-            ),
-            reverse=True,
+            key=lambda document: document.get("cross_encoder_score", 0.0), reverse=True
         )
 
         reranked = scored_documents[:target_top_n]
 
         self._log_result_summary(
-            total_count=len(documents),
-            reranked_count=len(reranked),
-            documents=reranked,
+            total_count=len(documents), reranked_count=len(reranked), documents=reranked
         )
 
         return reranked
@@ -151,14 +124,9 @@ class CrossEncoderReranker:
 
         with cls._model_lock:
             if cls._shared_model is None or cls._shared_model_name != self.model_name:
-                from sentence_transformers import (
-                    CrossEncoder,
-                )
+                from sentence_transformers import CrossEncoder
 
-                logger.info(
-                    "Loading cross-encoder model: {}",
-                    self.model_name,
-                )
+                logger.info("Loading cross-encoder model: {}", self.model_name)
 
                 cls._shared_model = CrossEncoder(self.model_name)
 
@@ -169,10 +137,7 @@ class CrossEncoderReranker:
         return cls._shared_model
 
     def _build_pairs(
-        self,
-        query: str,
-        documents: list[dict],
-        content_key: str,
+        self, query: str, documents: list[dict], content_key: str
     ) -> tuple[list[list[str]], int]:
         """
         Build cross-encoder input pairs.
@@ -189,17 +154,13 @@ class CrossEncoderReranker:
             document["rerank_original_chars"] = len(content)
             document["rerank_truncated"] = len(content) > self.max_content_chars
             document["rerank_evidence_source"] = (
-                "matched_children"
-                if document.get("matched_child_documents")
-                else "parent"
+                "matched_children" if document.get("matched_child_documents") else "parent"
             )
 
             document["rerank_window_start"] = 0
             if len(content) > self.max_content_chars:
                 content, window_start = self._select_relevant_window(
-                    query,
-                    content,
-                    self.max_content_chars,
+                    query, content, self.max_content_chars
                 )
                 document["rerank_window_start"] = window_start
                 truncated_count += 1
@@ -232,31 +193,20 @@ class CrossEncoderReranker:
             if str(child.get("content") or "").strip()
         ]
         content = (
-            "\n\n".join(child_evidence)
-            if child_evidence
-            else str(document.get(content_key) or "")
+            "\n\n".join(child_evidence) if child_evidence else str(document.get(content_key) or "")
         )
         return "\n\n".join([*headings, content]) if headings else content
 
     @staticmethod
-    def _select_relevant_window(
-        query: str,
-        content: str,
-        max_chars: int,
-    ) -> tuple[str, int]:
+    def _select_relevant_window(query: str, content: str, max_chars: int) -> tuple[str, int]:
         """Select the most query-relevant character window from long evidence."""
         if len(content) <= max_chars:
             return content, 0
 
         terms = {
-            term
-            for term in query.casefold().split()
-            if len(term.strip(".,?!:;()[]{}\"'")) >= 3
+            term for term in query.casefold().split() if len(term.strip(".,?!:;()[]{}\"'")) >= 3
         }
-        terms = {
-            term.strip(".,?!:;()[]{}\"'")
-            for term in terms
-        }
+        terms = {term.strip(".,?!:;()[]{}\"'") for term in terms}
         if not terms:
             return content[:max_chars], 0
 
@@ -273,11 +223,7 @@ class CrossEncoderReranker:
         def score(start: int) -> tuple[int, int, int]:
             window = content[start : start + body_budget].casefold()
             matched = [term for term in terms if term in window]
-            return (
-                len(matched),
-                sum(window.count(term) for term in matched),
-                -start,
-            )
+            return (len(matched), sum(window.count(term) for term in matched), -start)
 
         best_start = max(candidates, key=score)
         if best_start == 0:
@@ -288,42 +234,23 @@ class CrossEncoderReranker:
         return f"{prefix}\n…\n{window}"[:max_chars], best_start
 
     @staticmethod
-    def _attach_scores(
-        documents: list[dict],
-        scores: Any,
-    ) -> None:
+    def _attach_scores(documents: list[dict], scores: Any) -> None:
         """Attach cross-encoder scores to documents."""
 
-        for document, score in zip(
-            documents,
-            scores,
-        ):
+        for document, score in zip(documents, scores):
             document["cross_encoder_score"] = float(score)
 
     @staticmethod
-    def _log_result_summary(
-        total_count: int,
-        reranked_count: int,
-        documents: list[dict],
-    ) -> None:
+    def _log_result_summary(total_count: int, reranked_count: int, documents: list[dict]) -> None:
         """Log reranking summary."""
 
         if not documents:
-            logger.info(
-                "Reranking done: {} → 0 documents",
-                total_count,
-            )
+            logger.info("Reranking done: {} → 0 documents", total_count)
             return
 
-        top_score = documents[0].get(
-            "cross_encoder_score",
-            0.0,
-        )
+        top_score = documents[0].get("cross_encoder_score", 0.0)
 
-        bottom_score = documents[-1].get(
-            "cross_encoder_score",
-            0.0,
-        )
+        bottom_score = documents[-1].get("cross_encoder_score", 0.0)
 
         logger.info(
             "Reranking done: {} → {} documents | " "top={:.4f} | bottom={:.4f}",

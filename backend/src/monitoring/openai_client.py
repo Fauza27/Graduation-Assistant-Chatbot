@@ -21,15 +21,7 @@ from src.monitoring.context import set_field
 from src.monitoring.tracing import add_current_span_attribute
 
 
-_RETRYABLE_STATUS_CODES = frozenset(
-    {
-        429,
-        500,
-        502,
-        503,
-        504,
-    }
-)
+_RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
 
 def build_instrumented_http_client() -> httpx.Client:
@@ -42,10 +34,7 @@ def build_instrumented_http_client() -> httpx.Client:
     settings = get_settings()
     timeout_seconds = min(settings.openai_timeout, settings.REQUEST_TIMEOUT)
     return httpx.Client(
-        timeout=httpx.Timeout(timeout_seconds),
-        event_hooks={
-            "response": [_on_response],
-        }
+        timeout=httpx.Timeout(timeout_seconds), event_hooks={"response": [_on_response]}
     )
 
 

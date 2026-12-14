@@ -29,10 +29,7 @@ class QueryComplexity(str, Enum):
 
 # Tipe fungsi reformulasi: menerima (pertanyaan, memori) lalu mengembalikan (pertanyaan baru, metode).
 # Dijadikan parameter agar saat uji white box fungsi ini bisa diganti Mock (tanpa memanggil LLM).
-RewriteFunction = Callable[
-    [str, ConversationMemory],
-    tuple[str, RewriteMethod],
-]
+RewriteFunction = Callable[[str, ConversationMemory], tuple[str, RewriteMethod]]
 
 # Batas jumlah kueri hasil pemecahan satu pertanyaan, agar pencarian tidak terlalu banyak dan lambat.
 MAX_SEARCH_QUERIES = 3
@@ -40,24 +37,18 @@ MAX_SEARCH_QUERIES = 3
 # _CLAUSE_START: daftar kata tanya yang menandai awal klausa (pertanyaan) baru.
 # Ini potongan pola (belum di-compile) yang dipakai ulang di _CLAUSE_SEPARATOR dan decompose_query().
 # Contoh: "Apa syarat KKP dan kapan jadwal pendaftarannya?" -> klausa kedua diawali "kapan".
-_CLAUSE_START = (
-    r"(?:apa|apakah|bagaimana|berapa|kapan|siapa|"
-    r"di\s+mana|dimana|mengapa|adakah)\b"
-)
+_CLAUSE_START = r"(?:apa|apakah|bagaimana|berapa|kapan|siapa|" r"di\s+mana|dimana|mengapa|adakah)\b"
 # _CLAUSE_SEPARATOR: pemisah antarklausa, yaitu koma/titik koma (boleh diikuti "dan"/"serta")
 # atau kata "dan"/"serta", TETAPI hanya jika tepat sesudahnya ada kata tanya (lookahead (?=...)).
 # Jadi "dosen pembimbing dan penguji" tidak dipecah karena setelah "dan" bukan kata tanya.
 _CLAUSE_SEPARATOR = re.compile(
-    rf"(?:[,;]\s*(?:(?:dan|serta)\s+)?|"
-    rf"\s+(?:dan|serta)\s+)(?={_CLAUSE_START})",
-    re.IGNORECASE,
+    rf"(?:[,;]\s*(?:(?:dan|serta)\s+)?|" rf"\s+(?:dan|serta)\s+)(?={_CLAUSE_START})", re.IGNORECASE
 )
 # _CONTEXT_PREFIX: kata keterangan di awal kalimat (dalam, pada, untuk, kalau, jika, setelah, ...).
 # Agar "Untuk KKP, apa syaratnya dan kapan daftarnya?" tidak menjadikan "Untuk KKP" kueri tersendiri;
 # potongan keterangan itu digabung dengan klausa sesudahnya.
 _CONTEXT_PREFIX = re.compile(
-    r"^(?:dalam|pada|untuk|di|kalau|jika|bila|apabila|setelah|sebelum|saat|ketika)\b",
-    re.IGNORECASE,
+    r"^(?:dalam|pada|untuk|di|kalau|jika|bila|apabila|setelah|sebelum|saat|ketika)\b", re.IGNORECASE
 )
 # _COMPARISON: kata yang menandai pertanyaan perbandingan (bandingkan, perbedaan, beda, dibanding, versus, vs).
 _COMPARISON = re.compile(
@@ -67,8 +58,7 @@ _COMPARISON = re.compile(
 # _COMPARISON_SEPARATOR: kata penghubung di antara dua hal yang dibandingkan
 # (dengan, dibandingkan dengan, dan, versus, vs). Dipakai membelah kalimat menjadi bagian kiri dan kanan.
 _COMPARISON_SEPARATOR = re.compile(
-    r"\s+(?:(?:dibanding(?:kan)?\s+)?dengan|dibanding(?:kan)?|dan|versus|vs\.?)\s+",
-    re.IGNORECASE,
+    r"\s+(?:(?:dibanding(?:kan)?\s+)?dengan|dibanding(?:kan)?|dan|versus|vs\.?)\s+", re.IGNORECASE
 )
 # _PAGE_COUNT: pertanyaan tentang jumlah/panjang halaman naskah. Jika yang ditanya halaman proposal,
 # topik pencarian diperjelas menjadi "untuk seminar proposal" karena ketentuannya ada di bagian itu.
@@ -100,16 +90,11 @@ _EXAM_PROCEDURE = re.compile(
     re.IGNORECASE,
 )
 # Kalimat klarifikasi yang dikirim ke mahasiswa bila kegiatannya belum jelas (simpul Q12).
-_EXAM_CLARIFICATION = (
-    "Apakah yang Anda maksud PI, KKP, TA Skripsi, atau TA Non-Skripsi?"
-)
+_EXAM_CLARIFICATION = "Apakah yang Anda maksud PI, KKP, TA Skripsi, atau TA Non-Skripsi?"
 # _TA_STAGE (simpul Q3): tahap Tugas Akhir (seminar proposal, seminar hasil, pendadaran), boleh berakhiran -nya.
 # Tahap ini khas TA, jadi bila jalur belum disebut sistem langsung mencari di Panduan Skripsi dan Non-Skripsi (Q5).
 # "sempro", "semhas", dan "pdd" sudah diubah ke nama lengkap oleh normalize_query() sebelum pola ini dipakai.
-_TA_STAGE = re.compile(
-    r"\b(?:seminar\s+(?:proposal|hasil)|pendadaran)(?:-?nya)?\b",
-    re.IGNORECASE,
-)
+_TA_STAGE = re.compile(r"\b(?:seminar\s+(?:proposal|hasil)|pendadaran)(?:-?nya)?\b", re.IGNORECASE)
 # Dua panduan TA yang dicari bersamaan bila jalur TA belum dipilih (cabang Q5).
 _TA_GUIDES = ("Skripsi", "Tugas Akhir Non Skripsi")
 # Pertanyaan susulan yang ditambahkan aplikasi setelah jawaban agar mahasiswa memilih jalur TA.
@@ -122,25 +107,11 @@ TA_GUIDE_FOLLOW_UP = "Apakah yang Anda maksud TA Skripsi atau TA Non-Skripsi?"
 _DOMAIN_TERMS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "tugas akhir non skripsi",
-        (
-            "tugas akhir non skripsi",
-            "non skripsi",
-            "non-skripsi",
-            "nonskripsi",
-        ),
+        ("tugas akhir non skripsi", "non skripsi", "non-skripsi", "nonskripsi"),
     ),
-    (
-        "Penulisan Ilmiah",
-        ("penulisan ilmiah", "laporan pi", "ujian pi", "seminar pi"),
-    ),
-    (
-        "KKP",
-        ("kkp", "kuliah kerja praktik", "kuliah kerja praktek"),
-    ),
-    (
-        "skripsi",
-        ("skripsi", "tugas akhir skripsi", "proposal skripsi"),
-    ),
+    ("Penulisan Ilmiah", ("penulisan ilmiah", "laporan pi", "ujian pi", "seminar pi")),
+    ("KKP", ("kkp", "kuliah kerja praktik", "kuliah kerja praktek")),
+    ("skripsi", ("skripsi", "tugas akhir skripsi", "proposal skripsi")),
 )
 
 # _NON_SKRIPSI_TRACK_TERMS: istilah jalur TA Non-Skripsi (karya ilmiah, profesional, wirausaha).
@@ -157,6 +128,7 @@ _NON_SKRIPSI_TRACK_TERMS = (
     "startup",
     "business model canvas",
 )
+
 
 # QueryPlan: wadah hasil perencanaan yang diteruskan ke tahap retrieval dan generation.
 # frozen=True artinya isinya tidak bisa diubah setelah dibuat.
@@ -175,7 +147,7 @@ class QueryPlan:
     # ta_guide_unselected : True bila tahap TA disebut tanpa jalur (cabang Q5).
     original_query: str
     normalized_query: str
-    resolved_query: str # Pertanyaan setelah konteks sebelumnya diselesaikan.
+    resolved_query: str  # Pertanyaan setelah konteks sebelumnya diselesaikan.
     search_queries: tuple[str, ...]
     rerank_query: str
     rewrite_method: RewriteMethod
@@ -204,11 +176,13 @@ def build_query_plan(
     # (mis. "PI" -> "Penulisan Ilmiah", "sempro" -> "seminar proposal").
     original_query = question.strip()
     normalized_query = normalize_query(original_query)
-    resolved_query = normalized_query #Menetapkan hasil normalisasi sebagai pertanyaan awal yang sudah diproses.
+    resolved_query = normalized_query  # Menetapkan hasil normalisasi sebagai pertanyaan awal yang sudah diproses.
     # NONE = belum diubah; berubah bila cabang Q2 (RULE) atau Q8 (hasil fungsi rewrite) dilalui.
     rewrite_method = RewriteMethod.NONE
 
-    clarified_query = _resume_after_clarification(normalized_query, memory) #memeriksa apakah pengguna sedang menjawab pertanyaan klarifikasi sebelumnya.
+    clarified_query = _resume_after_clarification(
+        normalized_query, memory
+    )  # memeriksa apakah pengguna sedang menjawab pertanyaan klarifikasi sebelumnya.
     # Q1: apakah pesan ini balasan atas klarifikasi sebelumnya? Ya -> Q2, Tidak -> Q3.
     if clarified_query:
         # Q2: pakai pertanyaan sebelumnya + panduan yang baru dipilih (metode RULE, tanpa LLM). Contoh WB15.
@@ -227,7 +201,9 @@ def build_query_plan(
             original_query=original_query,
             normalized_query=normalized_query,
             resolved_query=normalized_query,
-            search_queries=tuple(f"{topic} terkait {guide}" for guide in _TA_GUIDES), # membuat dua query
+            search_queries=tuple(
+                f"{topic} terkait {guide}" for guide in _TA_GUIDES
+            ),  # membuat dua query
             rerank_query=f"{topic} terkait {' dan '.join(_TA_GUIDES)}",
             rewrite_method=RewriteMethod.RULE,
             complexity=QueryComplexity.COMPLEX,
@@ -242,7 +218,7 @@ def build_query_plan(
 
     # Q9 (bagian 1): pecah resolved_query bila memuat lebih dari satu pertanyaan (lihat decompose_query).
     search_queries = decompose_query(resolved_query)
-    
+
     # Q9-Q12: klarifikasi hanya disiapkan bila ketiga syarat terpenuhi:
     #   Q9 panduan belum disebut, Q10 menyebut ujian/seminar secara umum, Q11 meminta prosedur/ketentuan.
     # Karena `and` berhenti di syarat pertama yang salah, tiap syarat menjadi simpul tersendiri di grafik.
@@ -264,11 +240,7 @@ def build_query_plan(
         rerank_query=resolved_query,
         rewrite_method=rewrite_method,
         # Q13: lebih dari satu kueri? Ya -> Q14 COMPLEX (contoh WB04), Tidak -> Q15 SIMPLE.
-        complexity=(
-            QueryComplexity.COMPLEX
-            if len(search_queries) > 1
-            else QueryComplexity.SIMPLE
-        ),
+        complexity=(QueryComplexity.COMPLEX if len(search_queries) > 1 else QueryComplexity.SIMPLE),
         is_decomposed=len(search_queries) > 1,
         clarification=clarification,
     )
@@ -282,7 +254,7 @@ def build_query_plan(
 #   Hasil    : Apa saja persyaratan seminar proposal terkait KKP?
 def _resume_after_clarification(query: str, memory: ConversationMemory) -> str | None:
     """Restore the pending question when the user supplies just the guide."""
-    answer = (memory.get_last_answer() or "").strip() # membaca jawaban terakhir
+    answer = (memory.get_last_answer() or "").strip()  # membaca jawaban terakhir
     # True bila jawaban terakhir diakhiri pertanyaan pilihan jalur TA (dari cabang Q5).
     after_ta_answer = answer.endswith(TA_GUIDE_FOLLOW_UP)
 
@@ -381,8 +353,8 @@ def _shared_comparison_queries(query: str) -> tuple[str, ...]:
     # Coba setiap kata penghubung sampai ditemukan pembagian kiri-kanan yang masing-masing
     # berisi satu panduan yang berbeda.
     for separator in _COMPARISON_SEPARATOR.finditer(query):
-        left = query[:separator.start()]
-        right = query[separator.end():].rstrip(" ?.")
+        left = query[: separator.start()]
+        right = query[separator.end() :].rstrip(" ?.")
         left_domains = explicit_domains(left)
         right_domains = explicit_domains(right)
         if len(left_domains) != 1 or len(right_domains) != 1 or left_domains == right_domains:
@@ -440,6 +412,7 @@ def _grade_posting_queries(query: str) -> tuple[str, ...]:
     # The full request remains the reranking and generation question.
     return (f"pencantuman nilai {domains[0]} pada transkrip",)
 
+
 # Mencari satu panduan yang disebut dalam pertanyaan; None bila tidak ada atau lebih dari satu.
 def _find_single_domain(query: str) -> str | None:
     query_lower = query.lower()
@@ -469,8 +442,6 @@ def _find_single_domain(query: str) -> str | None:
 # Memeriksa apakah suatu kueri sudah mengandung sebutan panduan atau istilah jalur Non-Skripsi.
 def _contains_domain(query: str) -> bool:
     query_lower = query.lower()
-    return any(
-        term in query_lower
-        for _, terms in _DOMAIN_TERMS
-        for term in terms
-    ) or any(term in query_lower for term in _NON_SKRIPSI_TRACK_TERMS)
+    return any(term in query_lower for _, terms in _DOMAIN_TERMS for term in terms) or any(
+        term in query_lower for term in _NON_SKRIPSI_TRACK_TERMS
+    )

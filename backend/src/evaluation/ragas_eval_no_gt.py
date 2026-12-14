@@ -12,10 +12,7 @@ Versi yang sudah dimodifikasi berdasarkan prinsip:
 
 from datasets import Dataset
 from ragas import evaluate
-from ragas.metrics import (
-    faithfulness,
-    answer_relevancy,
-)
+from ragas.metrics import faithfulness, answer_relevancy
 from ragas.metrics._context_precision import LLMContextPrecisionWithoutReference
 from ragas.metrics import SimpleCriteriaScore
 from ragas.llms import LangchainLLMWrapper
@@ -37,14 +34,16 @@ from src.services.chat_model import create_chat_model
 # CONSTANTS & ENUMS
 # ============================================================
 
+
 class MetricRole(Enum):
     """
     Peran setiap metrik dalam sistem evaluasi.
     Ini yang menentukan bagaimana kita bereaksi saat score rendah.
     """
-    HARD_GUARDRAIL = "hard_guardrail"   # Rendah = bahaya nyata, harus diperbaiki
-    QUALITY_SIGNAL = "quality_signal"   # Rendah = perlu investigasi, bukan langsung panik
-    BUSINESS_KPI   = "business_kpi"     # Diukur berdasarkan standar bisnis kita sendiri
+
+    HARD_GUARDRAIL = "hard_guardrail"  # Rendah = bahaya nyata, harus diperbaiki
+    QUALITY_SIGNAL = "quality_signal"  # Rendah = perlu investigasi, bukan langsung panik
+    BUSINESS_KPI = "business_kpi"  # Diukur berdasarkan standar bisnis kita sendiri
 
 
 METRIC_CONFIG = {
@@ -52,34 +51,34 @@ METRIC_CONFIG = {
         "threshold": 0.70,
         "role": MetricRole.HARD_GUARDRAIL,
         "reason": "Halusinasi berbahaya untuk konteks akademik. Namun threshold dikalibrasi ke 0.70 "
-                  "karena jawaban chatbot bersifat elaboratif (prefix sumber & penutup tujuan) yang "
-                  "sering dihukum RAGAS sebagai false negative meskipun secara faktual akurat.",
+        "karena jawaban chatbot bersifat elaboratif (prefix sumber & penutup tujuan) yang "
+        "sering dihukum RAGAS sebagai false negative meskipun secara faktual akurat.",
         "false_negative_suspect_threshold": 0.80,
     },
     "answer_relevancy": {
-        "threshold": 0.70,  
+        "threshold": 0.70,
         "role": MetricRole.QUALITY_SIGNAL,
         "reason": "Jawaban yang elaboratif dan lengkap cenderung dihukum metrik ini. "
-                  "Threshold diturunkan agar tidak menghukum jawaban yang genuinely helpful.",
+        "Threshold diturunkan agar tidak menghukum jawaban yang genuinely helpful.",
     },
     "llm_context_precision_without_reference": {
         "threshold": 0.80,
         "role": MetricRole.HARD_GUARDRAIL,
         "reason": "Retriever yang mengambil chunk tidak relevan akan meracuni generator. "
-                  "Ini masalah infrastruktur, bukan masalah prompt.",
+        "Ini masalah infrastruktur, bukan masalah prompt.",
     },
-    # Custom metrics 
+    # Custom metrics
     "answer_completeness": {
         "threshold": 3.5,
         "role": MetricRole.BUSINESS_KPI,
         "reason": "Metrik ini mengukur apakah jawaban cukup lengkap sehingga mahasiswa "
-                  "tidak perlu bertanya ulang. Ini yang paling relevan dengan kepuasan user.",
+        "tidak perlu bertanya ulang. Ini yang paling relevan dengan kepuasan user.",
     },
     "answer_actionability": {
         "threshold": 3.5,
         "role": MetricRole.BUSINESS_KPI,
         "reason": "Jawaban harus memberikan informasi konkret yang bisa langsung dipakai, "
-                  "bukan hanya penjelasan abstrak.",
+        "bukan hanya penjelasan abstrak.",
     },
 }
 
@@ -193,6 +192,7 @@ EVAL_QUESTIONS_KKP = [
 # CUSTOM METRICS FACTORY
 # ============================================================
 
+
 def build_custom_metrics(evaluator_llm: LangchainLLMWrapper) -> Dict:
     """
     Membangun custom metrics yang mengukur dimensi kualitas yang
@@ -241,12 +241,15 @@ def build_custom_metrics(evaluator_llm: LangchainLLMWrapper) -> Dict:
 # HELPER FUNCTIONS
 # ============================================================
 
+
 def _safe_score(value) -> Optional[float]:
     """Konversi nilai metrik RAGAS ke float, return None jika tidak valid."""
     if hasattr(value, "tolist"):
         value = value.tolist()
     if isinstance(value, (list, tuple)):
-        values = [v for v in value if v is not None and not (isinstance(v, float) and math.isnan(v))]
+        values = [
+            v for v in value if v is not None and not (isinstance(v, float) and math.isnan(v))
+        ]
         return mean(values) if values else None
     if value is None:
         return None
@@ -268,9 +271,7 @@ def _get_score_at_index(metric_result, index: int) -> Optional[float]:
 
 
 def _is_faithfulness_false_negative_suspect(
-    faithfulness_score: Optional[float],
-    context: List[str],
-    answer: str,
+    faithfulness_score: Optional[float], context: List[str], answer: str
 ) -> bool:
     """
     Deteksi apakah faithfulness rendah kemungkinan adalah FALSE NEGATIVE,
@@ -292,11 +293,7 @@ def _is_faithfulness_false_negative_suspect(
     has_context = len(context) > 0 and any(len(c.strip()) > 50 for c in context)
     answer_has_substance = len(answer.split()) > 15
 
-    return (
-        faithfulness_score < suspect_threshold
-        and has_context
-        and answer_has_substance
-    )
+    return faithfulness_score < suspect_threshold and has_context and answer_has_substance
 
 
 def _categorize_item_result(item_metrics: Dict) -> str:
@@ -323,7 +320,10 @@ def _categorize_item_result(item_metrics: Dict) -> str:
         return "POSSIBLE_HALLUCINATION"  # Cek manual dulu, baru perbaiki prompt
 
     # Prioritas 3: jawaban kurang lengkap (user experience issue)
-    if completeness is not None and completeness < METRIC_CONFIG["answer_completeness"]["threshold"]:
+    if (
+        completeness is not None
+        and completeness < METRIC_CONFIG["answer_completeness"]["threshold"]
+    ):
         return "INCOMPLETE_ANSWER"  # Perbaiki prompt untuk dorong jawaban lebih lengkap
 
     # Prioritas 4: jawaban OOT (relevancy issue, tapi toleransi lebih tinggi)
@@ -337,13 +337,10 @@ def _categorize_item_result(item_metrics: Dict) -> str:
 # CORE EVALUATION FUNCTION
 # ============================================================
 
-def evaluate_rag_no_ground_truth(
-    questions: List[str],
-    answers: List[str],
-    contexts: List[List[str]],
-    dataset_name: str = "both",
-) -> Dict:
 
+def evaluate_rag_no_ground_truth(
+    questions: List[str], answers: List[str], contexts: List[List[str]], dataset_name: str = "both"
+) -> Dict:
     logger.info(f"Starting evaluation for dataset: {dataset_name} ({len(questions)} questions)")
 
     settings = get_settings()
@@ -354,9 +351,7 @@ def evaluate_rag_no_ground_truth(
     )
     evaluator_embeddings = LangchainEmbeddingsWrapper(
         OpenAIEmbeddings(
-            model=settings.embedding_model,
-            api_key=settings.open_api_key,
-            dimensions=2000,
+            model=settings.embedding_model, api_key=settings.open_api_key, dimensions=2000
         )
     )
 
@@ -378,19 +373,12 @@ def evaluate_rag_no_ground_truth(
     ]
 
     # --- Prepare Dataset ---
-    dataset = Dataset.from_dict({
-        "question": questions,
-        "answer": answers,
-        "contexts": contexts,
-    })
+    dataset = Dataset.from_dict({"question": questions, "answer": answers, "contexts": contexts})
 
     # --- Run Evaluation ---
     logger.info("Running evaluation (this may take a while)...")
     raw_results = evaluate(
-        dataset,
-        metrics=ragas_metrics,
-        llm=evaluator_llm,
-        embeddings=evaluator_embeddings,
+        dataset, metrics=ragas_metrics, llm=evaluator_llm, embeddings=evaluator_embeddings
     )
 
     # --- Aggregate Scores ---
@@ -458,53 +446,50 @@ def evaluate_rag_no_ground_truth(
         needs_manual_review = (
             category == "POSSIBLE_HALLUCINATION"
             and _is_faithfulness_false_negative_suspect(
-                item_metrics["faithfulness"],
-                contexts[i],
-                answers[i],
+                item_metrics["faithfulness"], contexts[i], answers[i]
             )
         )
 
-        details.append({
-            "index": i + 1,
-            "question": questions[i],
-            "answer": answers[i],
-            "contexts": contexts[i],
-            "metrics": item_metrics,
-            "category": category,
-            # Jika True: jangan langsung fix prompt, cek dulu apakah
-            # ini benar halusinasi atau false negative RAGAS
-            "needs_manual_review": needs_manual_review,
-            "manual_review_reason": (
-                "Faithfulness rendah tapi konteks tersedia dan jawaban substansial. "
-                "Kemungkinan RAGAS salah menilai parafrase/sintesis sebagai halusinasi. "
-                "Cek manual: apakah jawaban benar-benar tidak didukung konteks?"
-            ) if needs_manual_review else None,
-        })
+        details.append(
+            {
+                "index": i + 1,
+                "question": questions[i],
+                "answer": answers[i],
+                "contexts": contexts[i],
+                "metrics": item_metrics,
+                "category": category,
+                # Jika True: jangan langsung fix prompt, cek dulu apakah
+                # ini benar halusinasi atau false negative RAGAS
+                "needs_manual_review": needs_manual_review,
+                "manual_review_reason": (
+                    "Faithfulness rendah tapi konteks tersedia dan jawaban substansial. "
+                    "Kemungkinan RAGAS salah menilai parafrase/sintesis sebagai halusinasi. "
+                    "Cek manual: apakah jawaban benar-benar tidak didukung konteks?"
+                )
+                if needs_manual_review
+                else None,
+            }
+        )
 
     # --- Final Result ---
     result = {
         "timestamp": datetime.now().isoformat(),
         "dataset_type": dataset_name,
         "num_questions": len(questions),
-
         # Scores agregat
         "scores": aggregate_scores,
-
         # Threshold yang digunakan (untuk audit/reproducibility)
-        "thresholds": {k: v["threshold"] for k, v in METRIC_CONFIG.items() if k in aggregate_scores},
-
+        "thresholds": {
+            k: v["threshold"] for k, v in METRIC_CONFIG.items() if k in aggregate_scores
+        },
         # Quality gate: hanya guardrail yang memblokir
         "overall_pass": overall_pass,
-        "guardrail_failures": guardrail_failures,       # Harus diperbaiki
-        "quality_warnings": quality_warnings,           # Investigasi dulu
-        "business_kpi_failures": business_kpi_failures, # Evaluasi apakah acceptable
-
+        "guardrail_failures": guardrail_failures,  # Harus diperbaiki
+        "quality_warnings": quality_warnings,  # Investigasi dulu
+        "business_kpi_failures": business_kpi_failures,  # Evaluasi apakah acceptable
         # Ringkasan kategori untuk triaging
         "category_summary": category_summary,
-        "items_needing_manual_review": sum(
-            1 for d in details if d["needs_manual_review"]
-        ),
-
+        "items_needing_manual_review": sum(1 for d in details if d["needs_manual_review"]),
         # Detail per item
         "details": details,
     }
@@ -516,6 +501,7 @@ def evaluate_rag_no_ground_truth(
 # ============================================================
 # LOGGING
 # ============================================================
+
 
 def _log_results(result: Dict):
     logger.info("\n" + "=" * 80)
@@ -544,7 +530,9 @@ def _log_results(result: Dict):
         logger.info("  ✅ PASSED — All hard guardrails met")
 
     if result["quality_warnings"]:
-        logger.warning(f"  ⚠️  Quality warnings (investigate before action): {result['quality_warnings']}")
+        logger.warning(
+            f"  ⚠️  Quality warnings (investigate before action): {result['quality_warnings']}"
+        )
 
     if result["business_kpi_failures"]:
         logger.warning(f"  📉 Business KPI below target: {result['business_kpi_failures']}")
@@ -566,6 +554,7 @@ def _log_results(result: Dict):
 # ============================================================
 # FILE I/O
 # ============================================================
+
 
 def save_evaluation_results(results: Dict, filename: str = None) -> str:
     if filename is None:
@@ -595,16 +584,21 @@ def export_manual_review_items(results: Dict, filename: str = None) -> Optional[
         filename = f"manual_review_{timestamp}.json"
 
     with open(filename, "w", encoding="utf-8") as f:
-        json.dump({
-            "total_flagged": len(items),
-            "instruction": (
-                "Untuk setiap item berikut: cek apakah jawaban BENAR-BENAR tidak didukung konteks "
-                "(halusinasi nyata) atau RAGAS yang salah menilai (false negative). "
-                "Jika false negative: jangan ubah sistem, catat sebagai limitasi RAGAS. "
-                "Jika halusinasi nyata: perbaiki prompt/retriever."
-            ),
-            "items": items,
-        }, f, ensure_ascii=False, indent=2)
+        json.dump(
+            {
+                "total_flagged": len(items),
+                "instruction": (
+                    "Untuk setiap item berikut: cek apakah jawaban BENAR-BENAR tidak didukung konteks "
+                    "(halusinasi nyata) atau RAGAS yang salah menilai (false negative). "
+                    "Jika false negative: jangan ubah sistem, catat sebagai limitasi RAGAS. "
+                    "Jika halusinasi nyata: perbaiki prompt/retriever."
+                ),
+                "items": items,
+            },
+            f,
+            ensure_ascii=False,
+            indent=2,
+        )
 
     logger.info(f"Manual review items saved to: {filename}")
     return filename
@@ -613,6 +607,7 @@ def export_manual_review_items(results: Dict, filename: str = None) -> Optional[
 # ============================================================
 # MAIN RUNNER
 # ============================================================
+
 
 def run_full_evaluation_no_gt(rag_pipeline_func, dataset: str = "both") -> tuple:
     if dataset == "pi":
@@ -639,10 +634,7 @@ def run_full_evaluation_no_gt(rag_pipeline_func, dataset: str = "both") -> tuple
 
     # --- Evaluate ---
     results = evaluate_rag_no_ground_truth(
-        questions=questions,
-        answers=answers,
-        contexts=contexts,
-        dataset_name=dataset,
+        questions=questions, answers=answers, contexts=contexts, dataset_name=dataset
     )
 
     # --- Save ---

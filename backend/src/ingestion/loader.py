@@ -19,8 +19,7 @@ def load_child_chunks(path: str | Path) -> list[dict]:
         missing = required_fields - set(chunk.keys())
         if missing:
             raise ValueError(
-                f"Child chunk index {i} (id={chunk.get('id', '?')}) "
-                f"missing fields: {missing}"
+                f"Child chunk index {i} (id={chunk.get('id', '?')}) " f"missing fields: {missing}"
             )
 
     ids = [c["id"] for c in data]
@@ -61,9 +60,7 @@ def load_parent_chunks(path: str | Path) -> list[dict]:
     return data
 
 
-def validate_parent_child_links(
-    parents: list[dict], children: list[dict]
-) -> bool:
+def validate_parent_child_links(parents: list[dict], children: list[dict]) -> bool:
     child_ids_set = {c["id"] for c in children}
 
     for parent in parents:

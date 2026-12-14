@@ -30,9 +30,7 @@ BASE_FIELDS = "request_id,status,http_status"
 KIND_FIELDS = "error_source,error_type,is_no_relevant_doc"
 
 router = APIRouter(
-    prefix="/admin/metrics",
-    tags=["Admin Metrics"],
-    dependencies=[Depends(get_current_admin)],
+    prefix="/admin/metrics", tags=["Admin Metrics"], dependencies=[Depends(get_current_admin)]
 )
 
 
@@ -42,7 +40,8 @@ def get_summary(start: date, end: date):
     rows = period_rows(start, end, f"{KIND_FIELDS},total_ms")
     kinds = Counter(problem_kind(row) for row in rows)
     durations = [
-        row["total_ms"] for row in rows
+        row["total_ms"]
+        for row in rows
         if row["status"] == "success" and row["total_ms"] is not None
     ]
     return {
@@ -72,7 +71,7 @@ def list_problems(start: date, end: date, offset: int = Query(0, ge=0)):
     ]
     more = len(problems) > offset + PAGE_SIZE
     return {
-        "data": problems[offset:offset + PAGE_SIZE],
+        "data": problems[offset : offset + PAGE_SIZE],
         "next_offset": offset + PAGE_SIZE if more else None,
     }
 
@@ -83,7 +82,10 @@ def get_top_sections(start: date, end: date):
     rows = period_rows(start, end, "retrieved_parent_ids")
     # Satu pertanyaan dihitung sekali per bagian walau bagian itu muncul berulang.
     counts = Counter(
-        parent_id for row in rows for parent_id in set(row["retrieved_parent_ids"] or []) if parent_id
+        parent_id
+        for row in rows
+        for parent_id in set(row["retrieved_parent_ids"] or [])
+        if parent_id
     )
     sections = {section["parent_id"]: section for section in all_sections()}
     top = [
@@ -106,8 +108,13 @@ def get_domains(start: date, end: date):
 def get_request_detail(request_id: str):
     """Seluruh kolom satu pertanyaan, untuk jendela rincian."""
     rows = (
-        _get_supabase_client().table("request_metrics").select("*")
-        .eq("request_id", request_id).limit(1).execute().data
+        _get_supabase_client()
+        .table("request_metrics")
+        .select("*")
+        .eq("request_id", request_id)
+        .limit(1)
+        .execute()
+        .data
     )
     if not rows:
         raise HTTPException(status_code=404, detail="request_id tidak ditemukan")
@@ -124,10 +131,13 @@ def period_rows(start: date, end: date, fields: str) -> list[dict]:
         raise HTTPException(422, "Periksa urutan tanggal mulai dan selesai.")
     first_day = max(start, MONITORING_START)
     rows = all_rows(
-        lambda: _get_supabase_client().table("request_metrics").select(f"{BASE_FIELDS},{fields}")
+        lambda: _get_supabase_client()
+        .table("request_metrics")
+        .select(f"{BASE_FIELDS},{fields}")
         .gte("created_at", datetime.combine(first_day, time.min, WITA).isoformat())
         .lt("created_at", datetime.combine(end + timedelta(days=1), time.min, WITA).isoformat())
-        .order("created_at").order("request_id")
+        .order("created_at")
+        .order("request_id")
     )
     tests = testing_request_ids()
     return [row for row in rows if not is_rejected(row) and row["request_id"] not in tests]
@@ -146,8 +156,11 @@ def all_rows(make_query) -> list[dict]:
 def testing_request_ids() -> set[str]:
     """ID pertanyaan yang pada halaman Penelaahan ditandai "Pengujian / dikeluarkan"."""
     turns = all_rows(
-        lambda: _get_supabase_client().table("research_turns").select("request_id")
-        .eq("disposition", "test").order("id")
+        lambda: _get_supabase_client()
+        .table("research_turns")
+        .select("request_id")
+        .eq("disposition", "test")
+        .order("id")
     )
     return {turn["request_id"] for turn in turns}
 
@@ -184,8 +197,10 @@ def problem_kind(row: dict) -> str | None:
 def all_sections() -> list[dict]:
     """Daftar bagian panduan (induk potongan dokumen) tanpa isi teksnya."""
     return all_rows(
-        lambda: _get_supabase_client().table("parent_documents")
-        .select("parent_id,title,section,domain").order("parent_id")
+        lambda: _get_supabase_client()
+        .table("parent_documents")
+        .select("parent_id,title,section,domain")
+        .order("parent_id")
     )
 
 

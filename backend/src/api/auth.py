@@ -44,18 +44,22 @@ async def verify_google_auth(request: GoogleAuthRequest, response: Response):
 
         # 2. Upsert to Supabase
         # Using atomic upsert via ON CONFLICT DO UPDATE (if table has unique constraint on google_sub)
-        upsert_response = supabase.table(settings.table_mahasiswa_accounts).upsert(
-            {
-                "google_sub": google_sub,
-                "email": email,
-                "nama": name,
-                "avatar_url": picture,
-                # last_login will be handled by the database default or trigger, 
-                # or we can explicitly set it here if we want:
-                # "last_login": "now()"
-            },
-            on_conflict="google_sub"
-        ).execute()
+        upsert_response = (
+            supabase.table(settings.table_mahasiswa_accounts)
+            .upsert(
+                {
+                    "google_sub": google_sub,
+                    "email": email,
+                    "nama": name,
+                    "avatar_url": picture,
+                    # last_login will be handled by the database default or trigger,
+                    # or we can explicitly set it here if we want:
+                    # "last_login": "now()"
+                },
+                on_conflict="google_sub",
+            )
+            .execute()
+        )
 
         if not upsert_response.data:
             raise HTTPException(status_code=500, detail="Failed to save user data")
@@ -63,12 +67,7 @@ async def verify_google_auth(request: GoogleAuthRequest, response: Response):
         mahasiswa_id = upsert_response.data[0].get("mahasiswa_id")
 
         # 3. Create our internal JWT
-        payload = {
-            "sub": str(mahasiswa_id),
-            "name": name,
-            "email": email,
-            "role": "mahasiswa"
-        }
+        payload = {"sub": str(mahasiswa_id), "name": name, "email": email, "role": "mahasiswa"}
         access_token = create_access_token(payload)
         if settings.ENABLE_REFRESH_TOKENS:
             refresh_token = RefreshTokenService(supabase).issue(payload)
@@ -80,12 +79,12 @@ async def verify_google_auth(request: GoogleAuthRequest, response: Response):
             "expires_in": settings.JWT_EXPIRATION_MINUTES * 60,
             "mahasiswa_id": mahasiswa_id,
             "name": name,
-            "avatar": picture
+            "avatar": picture,
         }
 
     except ValueError as ve:
         error_message = str(ve)
-        
+
         # Provide specific error messages for email verification
         if "Email not verified" in error_message:
             logger.warning(f"Google OAuth failed - email not verified: {ve}")
@@ -96,8 +95,7 @@ async def verify_google_auth(request: GoogleAuthRequest, response: Response):
         else:
             logger.warning(f"Google Token Verification Failed: {ve}")
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid Google token",
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Google token"
             )
     except HTTPException:
         # Re-raise HTTPException tanpa wrapping untuk preserve status codes
@@ -121,28 +119,31 @@ async def get_current_user(request: Request):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing or invalid Authorization header",
         )
-    
+
     # Safe token extraction to prevent IndexError
-    token = auth_header[len("Bearer "):].strip()
+    token = auth_header[len("Bearer ") :].strip()
     if not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Empty token"
-        )
-    
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Empty token")
+
     # This will raise HTTPException if invalid
     payload = verify_access_token(token)
-    
+
     # Use centralized role validation
     validate_user_role(payload, "mahasiswa")
-    
+
     mahasiswa_id = payload.get("sub")
     if not mahasiswa_id:
         raise HTTPException(status_code=401, detail="Invalid token payload")
-        
+
     try:
         # Fetch detailed profile from database
-        result = supabase.table(settings.table_mahasiswa_accounts).select("*").eq("mahasiswa_id", mahasiswa_id).single().execute()
+        result = (
+            supabase.table(settings.table_mahasiswa_accounts)
+            .select("*")
+            .eq("mahasiswa_id", mahasiswa_id)
+            .single()
+            .execute()
+        )
         return result.data
     except Exception as e:
         logger.error(f"Failed to fetch user profile: {e}")
@@ -151,26 +152,25 @@ async def get_current_user(request: Request):
             "mahasiswa_id": payload.get("sub"),
             "nama": payload.get("name"),
             "email": payload.get("email"),
-            "role": payload.get("role")
+            "role": payload.get("role"),
         }
 
 
 def validate_user_role(payload: dict, required_role: str) -> None:
     """
     Validate that the JWT payload contains the required role.
-    
+
     Args:
         payload: JWT payload from verify_access_token
         required_role: Required role (e.g., "mahasiswa", "admin")
-        
+
     Raises:
         HTTPException: If role is missing or incorrect
     """
     actual_role = payload.get("role")
     if actual_role != required_role:
         raise HTTPException(
-            status_code=403,
-            detail=f"Forbidden: {required_role} role required, got {actual_role}"
+            status_code=403, detail=f"Forbidden: {required_role} role required, got {actual_role}"
         )
 
 

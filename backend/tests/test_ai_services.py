@@ -5,18 +5,12 @@ Tests for AI services (Retrieval-First Architecture).
 import pytest
 from unittest.mock import Mock, patch
 
-from src.services.ai_services import (
-    chat,
-    get_or_create_memory,
-    clear_session,
-    get_session_stats,
-)
+from src.services.ai_services import chat, get_or_create_memory, clear_session, get_session_stats
 from src.generation.memory import ConversationMemory
 from src.retrieval.pipeline import RetrievalResult
 
 
 class TestAIServices:
-
     def test_get_or_create_memory_new_session(self):
         """Test creating new memory for new session."""
         session_id = "test_session_1"
@@ -46,6 +40,7 @@ class TestAIServices:
 
         memory = get_or_create_memory(session_id)
         from src.services.ai_services import _save_memory_if_needed
+
         _save_memory_if_needed(session_id, memory)
 
         result = clear_session(session_id)
@@ -108,11 +103,7 @@ class TestAIServices:
         }
         mock_get_rag_generator.return_value = mock_generator
 
-        result = chat(
-            query="apa syarat kkp?",
-            session_id="test_session_rag",
-            username="testuser",
-        )
+        result = chat(query="apa syarat kkp?", session_id="test_session_rag", username="testuser")
 
         assert result["answer"] == "Syarat KKP adalah minimal 100 SKS."
         assert result["num_docs"] == 1

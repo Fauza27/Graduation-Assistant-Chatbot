@@ -7,13 +7,7 @@ import pytest
 from unittest.mock import Mock, patch
 from fastapi import HTTPException, Request
 
-from src.api.ai import (
-    sanitize_input,
-    validate_session_id,
-    ChatRequest,
-    ChatResponse,
-    chat_endpoint,
-)
+from src.api.ai import sanitize_input, validate_session_id, ChatRequest, ChatResponse, chat_endpoint
 from src.monitoring.context import get_current, clear_current
 from src.monitoring.errors import SessionAccessError
 
@@ -29,6 +23,7 @@ def reset_monitoring_context():
 # ============================================================================
 # 1. Tests for validate_session_id
 # ============================================================================
+
 
 class TestValidateSessionId:
     def test_valid_session_ids(self):
@@ -58,6 +53,7 @@ class TestValidateSessionId:
 # ============================================================================
 # 2. Tests for sanitize_input
 # ============================================================================
+
 
 class TestSanitizeInput:
     def test_basic_sanitization(self):
@@ -102,6 +98,7 @@ class TestSanitizeInput:
 # 3. Tests for ChatRequest & ChatResponse Models
 # ============================================================================
 
+
 class TestChatModels:
     def test_chat_request_valid(self):
         req = ChatRequest(query="Apa syarat KKP?", session_id="sess-01", channel="website")
@@ -122,7 +119,7 @@ class TestChatModels:
             answer="Maaf terjadi kesalahan",
             num_docs=0,
             session_id="sess-01",
-            error="Connection timeout"
+            error="Connection timeout",
         )
         assert resp.error == "Connection timeout"
         assert resp.intent is None
@@ -131,6 +128,7 @@ class TestChatModels:
 # ============================================================================
 # 4. Tests for chat_endpoint & Observability
 # ============================================================================
+
 
 class TestChatEndpoint:
     def _create_mock_request(self, auth_header: str | None = None) -> Request:
@@ -143,7 +141,9 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.persist_metrics")
-    async def test_telegram_channel_rejection_persists_metrics_and_cleans_context(self, mock_persist):
+    async def test_telegram_channel_rejection_persists_metrics_and_cleans_context(
+        self, mock_persist
+    ):
         """Telegram channel harus melempar 403, mem-persist metrics, dan membersihkan context."""
         body = ChatRequest(query="Halo", session_id="sess-tg-1", channel="telegram")
         request = self._create_mock_request()

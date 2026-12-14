@@ -29,10 +29,7 @@ def _get_supabase_client() -> Client:
     """Return cached Supabase client."""
     settings = get_settings()
 
-    return create_client(
-        settings.supabase_url,
-        settings.supabase_service_key,
-    )
+    return create_client(settings.supabase_url, settings.supabase_service_key)
 
 
 # ---------------------------------------------------------------------------
@@ -76,8 +73,7 @@ def persist_metrics(collector: RequestMetricsCollector) -> None:
 
     except Exception as exc:
         logger.error(
-            "[metrics] Gagal menyimpan request_metrics "
-            f"request_id={collector.request_id}: {exc}"
+            "[metrics] Gagal menyimpan request_metrics " f"request_id={collector.request_id}: {exc}"
         )
 
 
@@ -110,7 +106,9 @@ def persist_research_turn(collector: RequestMetricsCollector, duration_ms: float
             },
         ).execute()
     except Exception as exc:
-        logger.error("Research capture failed for request {} ({})", collector.request_id, type(exc).__name__)
+        logger.error(
+            "Research capture failed for request {} ({})", collector.request_id, type(exc).__name__
+        )
 
 
 def persist_execution_trace(collector: RequestMetricsCollector) -> None:
@@ -135,11 +133,7 @@ def persist_execution_trace(collector: RequestMetricsCollector) -> None:
         )
 
 
-def persist_quota_rejection(
-    session_id: str | None,
-    channel: str,
-    mahasiswa_id: str | None,
-) -> None:
+def persist_quota_rejection(session_id: str | None, channel: str, mahasiswa_id: str | None) -> None:
     """
     Persist quota rejection.
 
@@ -183,6 +177,5 @@ def persist_quota_rejection(
 
     except Exception as exc:
         logger.error(
-            "[metrics] Gagal mencatat quota rejection "
-            f"untuk session {session_id}: {exc}"
+            "[metrics] Gagal mencatat quota rejection " f"untuk session {session_id}: {exc}"
         )

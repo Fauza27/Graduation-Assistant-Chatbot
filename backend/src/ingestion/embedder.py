@@ -7,10 +7,7 @@ from tqdm import tqdm
 from config.settings import get_settings
 
 
-def run_ingestion(
-    child_chunks_path: str,
-    parent_chunks_path: str,
-) -> dict:
+def run_ingestion(child_chunks_path: str, parent_chunks_path: str) -> dict:
     from src.ingestion.loader import (
         load_child_chunks,
         load_parent_chunks,
@@ -41,9 +38,7 @@ def run_ingestion(
     # 5. Upsert child chunks + embeddings
     logger.info("=" * 60)
     logger.info("STEP 4: Upsert child chunks + embeddings to Supabase...")
-    n_children = upsert_child_chunks_with_embeddings(
-        children, embeddings, child_to_parent_map
-    )
+    n_children = upsert_child_chunks_with_embeddings(children, embeddings, child_to_parent_map)
 
     stats = {
         "total_parents": len(parents),
@@ -67,9 +62,7 @@ def build_child_to_parent_map(parents: list[dict]) -> dict[str, str]:
 
 
 def get_openai_embeddings(
-    texts: list[str],
-    model: str | None = None,
-    batch_size: int = 20,
+    texts: list[str], model: str | None = None, batch_size: int = 20
 ) -> list[list[float]]:
     settings = get_settings()
     client = _get_openai_client()
@@ -80,11 +73,7 @@ def get_openai_embeddings(
     for i in tqdm(range(0, len(texts), batch_size), desc="Embedding batches"):
         batch = texts[i : i + batch_size]
 
-        response = client.embeddings.create(
-            model=model,
-            input=batch,
-            dimensions=2000,
-        )
+        response = client.embeddings.create(model=model, input=batch, dimensions=2000)
 
         batch_embeddings = [item.embedding for item in response.data]
         all_embeddings.extend(batch_embeddings)
@@ -130,14 +119,16 @@ def upsert_parent_chunks(parents: list[dict]) -> int:
         else:
             domain = "PI"
 
-        rows.append({
-            "parent_id": p["parent_id"],
-            "title": p["title"],
-            "content": p["content"],
-            "section": p["section"],
-            "child_ids": p["child_ids"],
-            "domain": domain,
-        })
+        rows.append(
+            {
+                "parent_id": p["parent_id"],
+                "title": p["title"],
+                "content": p["content"],
+                "section": p["section"],
+                "child_ids": p["child_ids"],
+                "domain": domain,
+            }
+        )
 
     supabase.table(table).insert(rows).execute()
     logger.info(f"Inserted {len(rows)} parent chunks to '{table}'")
@@ -145,9 +136,7 @@ def upsert_parent_chunks(parents: list[dict]) -> int:
 
 
 def upsert_child_chunks_with_embeddings(
-    children: list[dict],
-    embeddings: list[list[float]],
-    child_to_parent_map: dict[str, str],
+    children: list[dict], embeddings: list[list[float]], child_to_parent_map: dict[str, str]
 ) -> int:
     if len(children) != len(embeddings):
         raise ValueError(
@@ -161,10 +150,7 @@ def upsert_child_chunks_with_embeddings(
     existing = supabase.table(table).select("id").execute()
     existing_ids = {row["id"] for row in existing.data}
 
-    new_indices = [
-        i for i, c in enumerate(children)
-        if c["id"] not in existing_ids
-    ]
+    new_indices = [i for i, c in enumerate(children) if c["id"] not in existing_ids]
 
     if not new_indices:
         logger.info("all child chunks already exists in database, skip.")
@@ -173,10 +159,7 @@ def upsert_child_chunks_with_embeddings(
     batch_size = 20
     total_inserted = 0
 
-    for batch_start in tqdm(
-        range(0, len(new_indices), batch_size),
-        desc="Inserting child chunks"
-    ):
+    for batch_start in tqdm(range(0, len(new_indices), batch_size), desc="Inserting child chunks"):
         batch_indices = new_indices[batch_start : batch_start + batch_size]
         rows = []
 
@@ -197,18 +180,20 @@ def upsert_child_chunks_with_embeddings(
             child_with_parent = {**child, "parent_id": parent_id}
             metadata = _build_metadata_json(child_with_parent)
 
-            rows.append({
-                "id": child["id"],
-                "parent_id": parent_id,
-                "title": child["title"],
-                "content": child["content"],
-                "section": child["section"],
-                "pages": child.get("pages", []),
-                "source": child.get("source", ""),
-                "metadata": metadata,
-                "embedding": embedding,
-                "domain": domain,
-            })
+            rows.append(
+                {
+                    "id": child["id"],
+                    "parent_id": parent_id,
+                    "title": child["title"],
+                    "content": child["content"],
+                    "section": child["section"],
+                    "pages": child.get("pages", []),
+                    "source": child.get("source", ""),
+                    "metadata": metadata,
+                    "embedding": embedding,
+                    "domain": domain,
+                }
+            )
 
         supabase.table(table).insert(rows).execute()
         total_inserted += len(rows)

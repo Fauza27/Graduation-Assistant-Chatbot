@@ -45,17 +45,13 @@ async def handle_text_chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
         # Kirim pesan loading sementara
         loading_message = await update.message.reply_text(
-            messages.LOADING,
-            parse_mode=ParseMode.HTML,
+            messages.LOADING, parse_mode=ParseMode.HTML
         )
 
         response = await _ask_chatbot(update, text, user_id)
 
         # Update pesan loading dengan jawaban akhir
-        await loading_message.edit_text(
-            f"🤖 {_format_reply(response)}",
-            parse_mode=ParseMode.HTML,
-        )
+        await loading_message.edit_text(f"🤖 {_format_reply(response)}", parse_mode=ParseMode.HTML)
 
         num_docs = response.get("num_docs", 0)
         if num_docs > 0:
@@ -74,10 +70,7 @@ async def _has_daily_quota(update: Update, user_id: str) -> bool:
         return True
 
     await asyncio.to_thread(
-        persist_quota_rejection,
-        session_id=user_id,
-        channel="telegram",
-        mahasiswa_id=None,
+        persist_quota_rejection, session_id=user_id, channel="telegram", mahasiswa_id=None
     )
     await update.message.reply_text(
         messages.DAILY_LIMIT_REACHED.format(limit=get_settings().RATE_LIMIT_REQUESTS),
@@ -95,7 +88,7 @@ async def _ask_chatbot(update: Update, text: str, user_id: str) -> dict:
         session_id=user_id,
         username=username,
         channel="telegram",
-        mahasiswa_id=None
+        mahasiswa_id=None,
     )
 
 
@@ -152,6 +145,5 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
 
     await update.message.reply_text(
-        messages.WELCOME.format(first_name=user.first_name),
-        parse_mode=ParseMode.HTML,
+        messages.WELCOME.format(first_name=user.first_name), parse_mode=ParseMode.HTML
     )

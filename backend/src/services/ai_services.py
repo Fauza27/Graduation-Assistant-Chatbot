@@ -32,18 +32,17 @@ from src.monitoring.context import (
     start_stage,
 )
 from src.monitoring.errors import (
-    OpenAIServiceError, RetrievalError, RequestDeadlineExceeded,
-    SupabaseServiceError, classify_exception,
+    OpenAIServiceError,
+    RetrievalError,
+    RequestDeadlineExceeded,
+    SupabaseServiceError,
+    classify_exception,
 )
 from src.monitoring.pipeline_snapshot import capture_pipeline_snapshot
 from src.monitoring.writer import persist_metrics
 from src.services.retrieval_cache import RevisionedRetrievalCache
 from src.retrieval.query_planner import TA_GUIDE_FOLLOW_UP, QueryPlan, build_query_plan
-from src.retrieval.source_utils import (
-    detect_panduan_type,
-    pdf_page_indices,
-    printed_page_labels,
-)
+from src.retrieval.source_utils import detect_panduan_type, pdf_page_indices, printed_page_labels
 from src.services.session_strategy import SessionStore, create_session_store, SessionAccessError
 from src.security.content_safety import text_for_log
 from src.monitoring.tracing import trace_span
@@ -112,16 +111,16 @@ def chat(
     except SessionAccessError:
         # Re-raise SessionAccessError to let global handler convert to HTTP 403
         raise
-    except (RetrievalError, OpenAIServiceError, RequestDeadlineExceeded, SupabaseServiceError) as exc:
+    except (
+        RetrievalError,
+        OpenAIServiceError,
+        RequestDeadlineExceeded,
+        SupabaseServiceError,
+    ) as exc:
         _persist_error_metrics(collector, exc)
         raise
     except Exception as exc:
-        logger.error(
-            "[session={}] Error processing query: {}",
-            session_id,
-            exc,
-            exc_info=True,
-        )
+        logger.error("[session={}] Error processing query: {}", session_id, exc, exc_info=True)
 
         _persist_error_metrics(collector, exc)
         return _generic_error_result(collector, exc)
@@ -135,28 +134,16 @@ def chat(
 def _reject_invalid_input(query: str, session_id: str) -> Optional[Dict[str, Any]]:
     """Kembalikan hasil error jika pertanyaan kosong atau session_id tidak ada."""
     if not query or not query.strip():
-        return {
-            "answer": "Pertanyaan tidak boleh kosong.",
-            "num_docs": 0,
-            "error": "empty_query",
-        }
+        return {"answer": "Pertanyaan tidak boleh kosong.", "num_docs": 0, "error": "empty_query"}
 
     if not session_id:
-        return {
-            "answer": "Session ID diperlukan.",
-            "num_docs": 0,
-            "error": "missing_session_id",
-        }
+        return {"answer": "Session ID diperlukan.", "num_docs": 0, "error": "missing_session_id"}
 
     return None
 
 
 def _prepare_collector(
-    query: str,
-    session_id: str,
-    username: str,
-    channel: str,
-    mahasiswa_id: Optional[str],
+    query: str, session_id: str, username: str, channel: str, mahasiswa_id: Optional[str]
 ) -> Any:
     """Ambil buku catatan monitoring request ini, atau buat baru jika belum ada.
 
@@ -193,9 +180,7 @@ def _run_chat_steps(
     """Jalankan langkah 1-4 dari chat() untuk satu pertanyaan yang sudah valid."""
     # Langkah 1: muat memory sesi + susun rencana pertanyaan (QueryPlan)
     query_plan, memory = _prepare_query_plan_and_memory(
-        question=question,
-        session_id=session_id,
-        mahasiswa_id=mahasiswa_id,
+        question=question, session_id=session_id, mahasiswa_id=mahasiswa_id
     )
 
     # Langkah 2: tanya balik, atau cari dokumen lalu buat jawaban
@@ -224,11 +209,7 @@ def _run_chat_steps(
         question=question,
     )
 
-    logger.info(
-        "[session={}] Total process time [⏱️ {:.2f}s]",
-        session_id,
-        time.time() - t_start,
-    )
+    logger.info("[session={}] Total process time [⏱️ {:.2f}s]", session_id, time.time() - t_start)
 
     # Langkah 4: simpan metrik monitoring, lalu kembalikan hasil
     _record_success_metrics(collector, answer, sources_list, channel)
@@ -242,9 +223,7 @@ def _run_chat_steps(
 
 
 def _prepare_query_plan_and_memory(
-    question: str,
-    session_id: str,
-    mahasiswa_id: Optional[str],
+    question: str, session_id: str, mahasiswa_id: Optional[str]
 ) -> tuple[QueryPlan, ConversationMemory]:
     """
     Buat query plan memakai memory lama, lalu catat pertanyaan terbaru.
@@ -305,15 +284,9 @@ def _prepare_query_plan_and_memory(
     return plan, memory
 
 
-def get_or_create_memory(
-    session_id: str,
-    mahasiswa_id: Optional[str] = None,
-) -> ConversationMemory:
+def get_or_create_memory(session_id: str, mahasiswa_id: Optional[str] = None) -> ConversationMemory:
     """Get or create conversation memory for a session."""
-    return get_session_store_strategy().load_memory(
-        session_id,
-        mahasiswa_id=mahasiswa_id,
-    )
+    return get_session_store_strategy().load_memory(session_id, mahasiswa_id=mahasiswa_id)
 
 
 def _answer_from_plan(
@@ -340,12 +313,15 @@ def _answer_from_plan(
 
     if query_plan.ta_guide_unselected:
         retrieval_docs = [
-            document for document in retrieval_docs
+            document
+            for document in retrieval_docs
             if detect_panduan_type(document) in {"SKRIPSI", "NON_SKRIPSI"}
         ]
 
     if query_plan.ta_guide_unselected and not retrieval_docs:
-        answer = "Saya belum menemukan informasi tentang hal itu dalam konteks panduan yang tersedia."
+        answer = (
+            "Saya belum menemukan informasi tentang hal itu dalam konteks panduan yang tersedia."
+        )
         sources_list: list[dict] = []
     else:
         generated = _generate_answer(
@@ -365,10 +341,7 @@ def _answer_from_plan(
     return retrieval_docs, answer, sources_list
 
 
-def _get_retrieval_documents(
-    plan: QueryPlan,
-    collector: Any,
-) -> list[dict]:
+def _get_retrieval_documents(plan: QueryPlan, collector: Any) -> list[dict]:
     """
     Fetch relevant documents with thread-safe caching and monitoring restoration.
     """
@@ -394,9 +367,7 @@ def _get_retrieval_documents(
             rerank_query=plan.rerank_query,
             search_queries=plan.search_queries,
         )
-    retrieval_docs = (
-        retrieval.parent_documents if not retrieval.is_empty else []
-    )
+    retrieval_docs = retrieval.parent_documents if not retrieval.is_empty else []
 
     retrieval_cache.store_if_current(
         revision,
@@ -410,10 +381,7 @@ def _get_retrieval_documents(
     return retrieval_docs
 
 
-def _snapshot_retrieval_metrics(
-    collector: Any,
-    document_count: int,
-) -> dict[str, Any]:
+def _snapshot_retrieval_metrics(collector: Any, document_count: int) -> dict[str, Any]:
     """Copy retrieval monitoring data needed to restore a cache hit."""
     defaults = {
         "domain_detected": "UNKNOWN",
@@ -428,10 +396,7 @@ def _snapshot_retrieval_metrics(
         "parent_candidates": [],
         "reranked_candidates": [],
     }
-    return {
-        field: getattr(collector, field, defaults[field])
-        for field in _RETRIEVAL_METRIC_FIELDS
-    }
+    return {field: getattr(collector, field, defaults[field]) for field in _RETRIEVAL_METRIC_FIELDS}
 
 
 def _generate_answer(
@@ -478,7 +443,8 @@ def _build_sources(documents: list[dict]) -> list[dict[str, Any]]:
             "domain": document.get("domain", ""),
             "source": document.get("source", ""),
             "score": document.get(
-                "cross_encoder_score", document.get("relevance_score", document.get("best_child_score", 0.0))
+                "cross_encoder_score",
+                document.get("relevance_score", document.get("best_child_score", 0.0)),
             ),
             "score_source": document.get("score_source", "cross_encoder"),
             "pages": printed_page_labels(document),
@@ -503,9 +469,7 @@ def _persist_conversation(
     if retrieval_docs:
         memory.add_assistant_turn(
             content=answer,
-            retrieved_doc_contents=[
-                p.get("content", "") for p in retrieval_docs
-            ],
+            retrieved_doc_contents=[p.get("content", "") for p in retrieval_docs],
             sources=sources_list,
         )
     else:
@@ -515,12 +479,7 @@ def _persist_conversation(
 
     start_stage("db_save")
     try:
-        _save_memory_if_needed(
-            session_id,
-            memory,
-            channel=channel,
-            mahasiswa_id=mahasiswa_id,
-        )
+        _save_memory_if_needed(session_id, memory, channel=channel, mahasiswa_id=mahasiswa_id)
         get_session_store_strategy().log_chat_interaction(
             user_id=str(mahasiswa_id or session_id),
             username=username,
@@ -539,8 +498,7 @@ def _compact_memory_if_needed(memory: ConversationMemory) -> None:
     turns_to_summarize = memory.get_turns_to_summarize()
     try:
         summary = get_conversation_summarizer().summarize(
-            existing_summary=memory.summary,
-            turns=turns_to_summarize,
+            existing_summary=memory.summary, turns=turns_to_summarize
         )
         if not summary:
             logger.warning("Memory summarization menghasilkan teks kosong")
@@ -566,10 +524,7 @@ def _save_memory_if_needed(
     """Save memory to persistent storage."""
     try:
         get_session_store_strategy().save_memory(
-            session_id,
-            memory,
-            channel=channel,
-            mahasiswa_id=mahasiswa_id,
+            session_id, memory, channel=channel, mahasiswa_id=mahasiswa_id
         )
     except SessionAccessError:
         raise
@@ -579,10 +534,7 @@ def _save_memory_if_needed(
 
 
 def _record_success_metrics(
-    collector: Any,
-    answer: str,
-    sources_list: list[dict],
-    channel: str,
+    collector: Any, answer: str, sources_list: list[dict], channel: str
 ) -> None:
     """Tandai request berhasil di collector, lalu simpan metriknya."""
     collector.status = "success"
@@ -657,10 +609,12 @@ def preload_models() -> None:
 # Pola ini konsisten dengan @lru_cache yang sudah dipakai di get_llm(),
 # get_intent_classifier(), dan _get_default_llm() di modul lain.
 
+
 @functools.lru_cache(maxsize=1)
 def _get_hybrid_searcher():
     """Cached singleton HybridSearcher — reuse koneksi Supabase & OpenAI Embeddings."""
     from src.retrieval.hybrid_search import HybridSearcher
+
     return HybridSearcher()
 
 
@@ -668,6 +622,7 @@ def _get_hybrid_searcher():
 def _get_parent_child_fetcher():
     """Cached singleton ParentChildFetcher — reuse koneksi Supabase."""
     from src.retrieval.parent_child import ParentChildFetcher
+
     return ParentChildFetcher()
 
 

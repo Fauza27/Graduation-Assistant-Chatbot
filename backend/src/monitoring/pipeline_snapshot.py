@@ -58,7 +58,4 @@ def capture_pipeline_snapshot(settings=None) -> dict:
 
 def implementation_checksums() -> dict[str, str]:
     """Hash only fixed pipeline files; never inspect .env or credentials."""
-    return {
-        name: sha256((PROJECT_ROOT / name).read_bytes()).hexdigest()
-        for name in SOURCE_FILES
-    }
+    return {name: sha256((PROJECT_ROOT / name).read_bytes()).hexdigest() for name in SOURCE_FILES}

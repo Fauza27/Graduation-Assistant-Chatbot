@@ -27,21 +27,24 @@ def save_chunk(
 ) -> dict:
     """Save draft changes and their audit log in one transaction."""
     _validate_updates(title, pages, content)
-    return _call_chunk_rpc(supabase, "save_knowledge_chunk", {
-        "p_child_id": child_id,
-        "p_admin_id": admin_id,
-        "p_title": title.strip() if title is not None else None,
-        "p_pages": (
-            [page.strip() for page in pages.split(",") if page.strip()]
-            if pages is not None else None
-        ),
-        "p_content": content.strip() if content is not None else None,
-    })
+    return _call_chunk_rpc(
+        supabase,
+        "save_knowledge_chunk",
+        {
+            "p_child_id": child_id,
+            "p_admin_id": admin_id,
+            "p_title": title.strip() if title is not None else None,
+            "p_pages": (
+                [page.strip() for page in pages.split(",") if page.strip()]
+                if pages is not None
+                else None
+            ),
+            "p_content": content.strip() if content is not None else None,
+        },
+    )
 
 
-def _validate_updates(
-    title: str | None, pages: str | None, content: str | None,
-) -> None:
+def _validate_updates(title: str | None, pages: str | None, content: str | None) -> None:
     if title is None and pages is None and content is None:
         raise ValueError("At least one field must be provided for update")
     for name, value, limit in (
@@ -57,12 +60,7 @@ def _validate_updates(
             raise ValueError(f"{name} terlalu panjang (maksimal {limit} karakter)")
 
 
-def process_chunk_reembed(
-    log_id: str,
-    child_id: str,
-    new_content: str,
-    supabase: Client,
-) -> None:
+def process_chunk_reembed(log_id: str, child_id: str, new_content: str, supabase: Client) -> None:
     """Embed outside a transaction, then atomically publish the reserved draft.
 
     This is synchronous so FastAPI runs the blocking work in its thread pool.
@@ -70,19 +68,19 @@ def process_chunk_reembed(
     """
     try:
         embedding = _create_chunk_embedding(new_content)
-        _call_chunk_rpc(supabase, "complete_chunk_reembed", {
-            "p_log_id": log_id,
-            "p_child_id": child_id,
-            "p_embedding": embedding,
-        })
+        _call_chunk_rpc(
+            supabase,
+            "complete_chunk_reembed",
+            {"p_log_id": log_id, "p_child_id": child_id, "p_embedding": embedding},
+        )
     except Exception as exc:
         logger.exception("Reembedding failed for chunk {} (log {})", child_id, log_id)
         try:
-            _call_chunk_rpc(supabase, "fail_chunk_reembed", {
-                "p_log_id": log_id,
-                "p_child_id": child_id,
-                "p_error": str(exc)[:500],
-            })
+            _call_chunk_rpc(
+                supabase,
+                "fail_chunk_reembed",
+                {"p_log_id": log_id, "p_child_id": child_id, "p_error": str(exc)[:500]},
+            )
         except Exception:
             # Preserve the original error; a failure report must not mask it.
             logger.exception("Failed to record reembedding failure for log {}", log_id)
@@ -100,17 +98,14 @@ def _create_chunk_embedding(content: str) -> list[float]:
 
 def trigger_reembed(child_id: str, admin_id: str, supabase: Client) -> dict:
     """Reserve the current draft so another job cannot embed an older edit."""
-    return _call_chunk_rpc(supabase, "begin_chunk_reembed", {
-        "p_child_id": child_id,
-        "p_admin_id": admin_id,
-    })
+    return _call_chunk_rpc(
+        supabase, "begin_chunk_reembed", {"p_child_id": child_id, "p_admin_id": admin_id}
+    )
 
 
 def delete_chunk(child_id: str, supabase: Client) -> dict:
     """Remove the child, published parent text, child ID, and logs atomically."""
-    return _call_chunk_rpc(supabase, "delete_knowledge_chunk", {
-        "p_child_id": child_id,
-    })
+    return _call_chunk_rpc(supabase, "delete_knowledge_chunk", {"p_child_id": child_id})
 
 
 def _call_chunk_rpc(supabase: Client, name: str, params: dict) -> Any:

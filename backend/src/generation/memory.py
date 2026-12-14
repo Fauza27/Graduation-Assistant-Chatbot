@@ -53,9 +53,7 @@ class ConversationMemory:
         self._validate_positive_int("summary_max_tokens", summary_max_tokens)
 
         if summary_max_tokens >= max_history_tokens:
-            raise ValueError(
-                "summary_max_tokens harus lebih kecil dari max_history_tokens"
-            )
+            raise ValueError("summary_max_tokens harus lebih kecil dari max_history_tokens")
 
         self.max_history_tokens = max_history_tokens
         self.min_recent_turns = min_recent_turns
@@ -104,9 +102,8 @@ class ConversationMemory:
 
     @property
     def needs_compaction(self) -> bool:
-        return (
-            self.history_token_count > self.max_history_tokens
-            and bool(self.get_turns_to_summarize())
+        return self.history_token_count > self.max_history_tokens and bool(
+            self.get_turns_to_summarize()
         )
 
     @property
@@ -136,11 +133,7 @@ class ConversationMemory:
 
         return exchanges
 
-    def add_user_turn(
-        self,
-        content: str,
-        intent: IntentType | None = None,
-    ) -> None:
+    def add_user_turn(self, content: str, intent: IntentType | None = None) -> None:
         self._turns.append(Turn(role="user", content=content, intent=intent))
 
     def add_assistant_turn(
@@ -158,11 +151,7 @@ class ConversationMemory:
             )
         )
 
-    def apply_summary(
-        self,
-        summary: str,
-        summarized_turns: tuple[Turn, ...],
-    ) -> None:
+    def apply_summary(self, summary: str, summarized_turns: tuple[Turn, ...]) -> None:
         """Ganti summary dan hapus recent turns yang sudah diringkas."""
         count = len(summarized_turns)
         if count == 0:
@@ -173,11 +162,7 @@ class ConversationMemory:
         remaining = self._turns[count:]
         recent_tokens = sum(count_tokens(turn.content) for turn in remaining)
         available_summary_tokens = max(
-            0,
-            min(
-                self.summary_max_tokens,
-                self.max_history_tokens - recent_tokens,
-            ),
+            0, min(self.summary_max_tokens, self.max_history_tokens - recent_tokens)
         )
 
         compacted_summary = truncate_to_tokens(summary.strip(), available_summary_tokens)
@@ -188,10 +173,7 @@ class ConversationMemory:
         self.summary = compacted_summary
         self._turns = remaining
 
-    def get_history_for_llm(
-        self,
-        exclude_current_user_turn: bool = True,
-    ) -> list[dict[str, str]]:
+    def get_history_for_llm(self, exclude_current_user_turn: bool = True) -> list[dict[str, str]]:
         """Return recent messages; token limiting dilakukan lewat compaction."""
         turns = self._turns
         if exclude_current_user_turn and self._get_current_pending_user() is not None:
@@ -199,15 +181,11 @@ class ConversationMemory:
         return [turn.to_lc_message() for turn in turns]
 
     def get_last_question(self) -> str | None:
-        return next(
-            (turn.content for turn in reversed(self._turns) if turn.role == "user"),
-            None,
-        )
+        return next((turn.content for turn in reversed(self._turns) if turn.role == "user"), None)
 
     def get_last_answer(self) -> str | None:
         return next(
-            (turn.content for turn in reversed(self._turns) if turn.role == "assistant"),
-            None,
+            (turn.content for turn in reversed(self._turns) if turn.role == "assistant"), None
         )
 
     def get_previous_question(self) -> str | None:
@@ -215,9 +193,7 @@ class ConversationMemory:
         return questions[-2] if len(questions) >= 2 else None
 
     def get_conversation_summary(
-        self,
-        max_content_length: int = 200,
-        exclude_current_user_turn: bool = True,
+        self, max_content_length: int = 200, exclude_current_user_turn: bool = True
     ) -> str:
         """Gabungkan summary lama dan recent turns untuk query reformulation."""
         if max_content_length < 1:
@@ -304,9 +280,7 @@ class ConversationMemory:
                     role=turn_data["role"],
                     content=str(turn_data.get("content", "")),
                     intent=IntentType(intent_value) if intent_value is not None else None,
-                    retrieved_doc_contents=list(
-                        turn_data.get("retrieved_doc_contents", []) or []
-                    ),
+                    retrieved_doc_contents=list(turn_data.get("retrieved_doc_contents", []) or []),
                     sources=list(turn_data.get("sources", []) or []),
                     timestamp=float(turn_data.get("timestamp", time.time())),
                 )
@@ -316,8 +290,7 @@ class ConversationMemory:
 
     @classmethod
     def serialized_turns(
-        cls,
-        data: list[dict[str, Any]] | dict[str, Any] | None,
+        cls, data: list[dict[str, Any]] | dict[str, Any] | None
     ) -> list[dict[str, Any]]:
         """Extract turn records dari format legacy maupun format versioned."""
         if not data:
@@ -331,8 +304,7 @@ class ConversationMemory:
         return [
             record
             for record in records
-            if isinstance(record, dict)
-            and record.get("role") in {"user", "assistant"}
+            if isinstance(record, dict) and record.get("role") in {"user", "assistant"}
         ]
 
 

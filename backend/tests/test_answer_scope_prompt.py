@@ -21,14 +21,11 @@ def test_generator_uses_current_document_and_calls_llm(monkeypatch, limit):
     answer = f"Sumber: Panduan contoh\n\nDiperlukan {limit} lampiran."
     llm = Mock()
     llm.invoke.return_value = AIMessage(
-        content=answer,
-        usage_metadata={"input_tokens": 70, "output_tokens": 20, "total_tokens": 90},
+        content=answer, usage_metadata={"input_tokens": 70, "output_tokens": 20, "total_tokens": 90}
     )
     monkeypatch.setattr(chain, "get_llm", lambda: llm)
 
-    result = chain.RAGGenerator().generate(
-        "Berapa lampiran yang diperlukan?", context, [],
-    )
+    result = chain.RAGGenerator().generate("Berapa lampiran yang diperlukan?", context, [])
 
     llm.invoke.assert_called_once()
     messages = llm.invoke.call_args.args[0]
@@ -42,17 +39,14 @@ def test_previously_guarded_question_is_still_sent_to_generator(monkeypatch):
     llm = Mock()
     answer = "Sumber: Panduan revisi\n\nIkuti ketentuan pada dokumen revisi ini."
     llm.invoke.return_value = AIMessage(
-        content=answer,
-        usage_metadata={"input_tokens": 10, "output_tokens": 10, "total_tokens": 20},
+        content=answer, usage_metadata={"input_tokens": 10, "output_tokens": 10, "total_tokens": 20}
     )
     monkeypatch.setattr(chain, "get_llm", lambda: llm)
     context = (
         "[Sumber: Buku Panduan PI]\nJumlah referensi minimal 15 dan 80% "
         "merupakan ketentuan yang telah dicabut oleh dokumen revisi."
     )
-    result = chain.RAGGenerator().generate(
-        "Sumber PI harus dari buku atau jurnal?", context, [],
-    )
+    result = chain.RAGGenerator().generate("Sumber PI harus dari buku atau jurnal?", context, [])
     llm.invoke.assert_called_once()
     assert result["answer"] == answer
 

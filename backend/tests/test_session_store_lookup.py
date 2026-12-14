@@ -11,7 +11,6 @@ from src.services.session_store import DatabaseSessionStore, _OwnerLookup
 
 
 class TestSessionStoreLookup:
-
     def test_owner_lookup_dataclass(self):
         """Pastikan _OwnerLookup membedakan status keberadaan dan owner_id."""
         not_found = _OwnerLookup(found=False, owner_id=None)
@@ -44,7 +43,9 @@ class TestSessionStoreLookup:
         mock_sb = Mock()
         mock_delete = Mock()
         mock_delete.execute.return_value = Mock(data=[{"session_id": "tg_session"}])
-        mock_sb.table.return_value.delete.return_value.eq.return_value.is_.return_value = mock_delete
+        mock_sb.table.return_value.delete.return_value.eq.return_value.is_.return_value = (
+            mock_delete
+        )
         mock_client.return_value = mock_sb
 
         store = DatabaseSessionStore()
@@ -97,7 +98,9 @@ class TestSessionStoreLookup:
     def test_new_row_conflict_never_overwrites_another_owner(self, mock_client, mock_conn):
         store = DatabaseSessionStore()
         table = mock_client.return_value.table.return_value
-        table.select.return_value.eq.return_value.single.return_value.execute.return_value.data = None
+        table.select.return_value.eq.return_value.single.return_value.execute.return_value.data = (
+            None
+        )
         table.upsert.return_value.execute.return_value.data = []
         by_session = table.update.return_value.eq.return_value
         by_session.eq.return_value.execute.return_value.data = []

@@ -55,8 +55,7 @@ async def detailed_health_check(request: Request, settings: Settings = Depends(g
         get_current_admin(request.headers.get("authorization"))
 
     openai_status, supabase_status = await asyncio.gather(
-        _check_openai_health(settings),
-        _check_supabase_health(settings),
+        _check_openai_health(settings), _check_supabase_health(settings)
     )
 
     services = {
@@ -65,8 +64,7 @@ async def detailed_health_check(request: Request, settings: Settings = Depends(g
         "telegram_bot": _telegram_health(settings),
     }
     overall_status = (
-        "degraded" if any(_is_error_status(service) for service in services.values())
-        else "healthy"
+        "degraded" if any(_is_error_status(service) for service in services.values()) else "healthy"
     )
 
     return DetailedHealthStatus(
@@ -86,9 +84,7 @@ async def detailed_health_check(request: Request, settings: Settings = Depends(g
 
 
 def _telegram_health(settings: Settings) -> HealthCheck:
-    return {
-        "status": "configured" if settings.TELEGRAM_BOT_TOKEN else "not_configured"
-    }
+    return {"status": "configured" if settings.TELEGRAM_BOT_TOKEN else "not_configured"}
 
 
 @router.get("/readiness")
@@ -96,8 +92,7 @@ async def readiness_check(settings: Settings = Depends(get_settings)):
     """Return 503 when a critical dependency is unavailable."""
 
     openai_status, supabase_status = await asyncio.gather(
-        _check_openai_health(settings),
-        _check_supabase_health(settings),
+        _check_openai_health(settings), _check_supabase_health(settings)
     )
     checks = {"openai": openai_status, "supabase": supabase_status}
 
@@ -106,16 +101,14 @@ async def readiness_check(settings: Settings = Depends(get_settings)):
             detail = f"Service {service_name} is not ready"
             if not settings.is_production():
                 detail += f": {status.get('error', 'Unknown error')}"
-            raise HTTPException(
-                status_code=503,
-                detail=detail,
-            )
+            raise HTTPException(status_code=503, detail=detail)
 
     return {"status": "ready", "timestamp": datetime.now(timezone.utc)}
 
 
 async def _check_openai_health(settings: Settings) -> HealthCheck:
     """Check the OpenAI API using the configured generation model."""
+
     async def _ping() -> HealthCheck:
         from openai import AsyncOpenAI
 
@@ -131,6 +124,7 @@ async def _check_openai_health(settings: Settings) -> HealthCheck:
 
 async def _check_supabase_health(settings: Settings) -> HealthCheck:
     """Check Supabase without blocking FastAPI's event loop."""
+
     async def _ping() -> HealthCheck:
         from supabase import create_client
 
@@ -144,10 +138,7 @@ async def _check_supabase_health(settings: Settings) -> HealthCheck:
                 .execute()
             )
         )
-        return {
-            "healthy": True,
-            "data": result.data,
-        }
+        return {"healthy": True, "data": result.data}
 
     return await _run_health_check(_ping)
 
@@ -160,11 +151,7 @@ async def _run_health_check(check_fn: HealthCheckFn) -> HealthCheck:
         response_time_ms = round((time.perf_counter() - started_at) * 1000, 2)
         return {"status": "healthy", "response_time_ms": response_time_ms, **extra_info}
     except Exception as exc:
-        return {
-            "status": "error",
-            "error": str(exc),
-            "error_type": type(exc).__name__,
-        }
+        return {"status": "error", "error": str(exc), "error_type": type(exc).__name__}
 
 
 def _is_error_status(check_result: HealthCheck) -> bool:

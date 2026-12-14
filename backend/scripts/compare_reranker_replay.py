@@ -25,16 +25,13 @@ def percentile(values: list[float], percent: float) -> float:
     position = (len(sorted_values) - 1) * percent
     lower = int(position)
     upper = min(lower + 1, len(sorted_values) - 1)
-    return sorted_values[lower] + (position - lower) * (
-        sorted_values[upper] - sorted_values[lower]
-    )
+    return sorted_values[lower] + (position - lower) * (sorted_values[upper] - sorted_values[lower])
 
 
 def summarize_runtime(interactions: list[dict]) -> dict:
     latency = [float(item["elapsed_seconds"]) for item in interactions]
     reranking = [
-        float(item["metrics"].get("stage_reranking_ms") or 0) / 1000
-        for item in interactions
+        float(item["metrics"].get("stage_reranking_ms") or 0) / 1000 for item in interactions
     ]
     return {
         "mean_seconds": round(mean(latency), 3),
@@ -44,12 +41,10 @@ def summarize_runtime(interactions: list[dict]) -> dict:
         "input_tokens": sum(item["usage"]["input_tokens"] for item in interactions),
         "output_tokens": sum(item["usage"]["output_tokens"] for item in interactions),
         "llm_cost_usd": round(
-            sum(float(item["metrics"].get("llm_cost_usd") or 0) for item in interactions),
-            6,
+            sum(float(item["metrics"].get("llm_cost_usd") or 0) for item in interactions), 6
         ),
         "embedding_cost_usd": round(
-            sum(float(item["metrics"].get("embedding_cost_usd") or 0) for item in interactions),
-            6,
+            sum(float(item["metrics"].get("embedding_cost_usd") or 0) for item in interactions), 6
         ),
     }
 
@@ -112,10 +107,7 @@ def compare(on: dict, off: dict, review: dict) -> dict:
                 for item in grades
             )
         ),
-        "runtime": {
-            "on": summarize_runtime(all_on),
-            "off": summarize_runtime(all_off),
-        },
+        "runtime": {"on": summarize_runtime(all_on), "off": summarize_runtime(all_off)},
         "cases": grades,
     }
     return results
@@ -129,9 +121,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     results = compare(load_json(args.on), load_json(args.off), load_json(args.review))
-    args.output.write_text(
-        json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    args.output.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({key: results[key] for key in ("grading", "paired", "runtime")}, indent=2))
 
 

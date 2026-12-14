@@ -52,8 +52,13 @@ class TurnReview(BaseModel):
 def get_participants():
     """Peserta dibuat otomatis saat pertanyaan website pertama terekam."""
     return {
-        "data": _get_supabase_client().table("research_participants")
-        .select("code,consented_at").is_("withdrawn_at", "null").order("code").execute().data
+        "data": _get_supabase_client()
+        .table("research_participants")
+        .select("code,consented_at")
+        .is_("withdrawn_at", "null")
+        .order("code")
+        .execute()
+        .data
     }
 
 
@@ -61,16 +66,23 @@ def get_participants():
 def withdraw_participant(body: Withdrawal):
     """Hapus rekaman mahasiswa dan hentikan perekaman berikutnya untuk akunnya."""
     db = _get_supabase_client()
-    accounts = db.table("mahasiswa_accounts").select("mahasiswa_id").eq(
-        "email", body.email.strip()
-    ).limit(2).execute().data
+    accounts = (
+        db.table("mahasiswa_accounts")
+        .select("mahasiswa_id")
+        .eq("email", body.email.strip())
+        .limit(2)
+        .execute()
+        .data
+    )
     if not accounts:
         raise HTTPException(404, "Akun dengan email tersebut tidak ditemukan.")
     if len(accounts) != 1:
         raise HTTPException(409, "Email terkait dengan lebih dari satu akun.")
-    code = db.rpc(
-        "withdraw_research_participant", {"p_account": accounts[0]["mahasiswa_id"]}
-    ).execute().data
+    code = (
+        db.rpc("withdraw_research_participant", {"p_account": accounts[0]["mahasiswa_id"]})
+        .execute()
+        .data
+    )
     return {"data": {"code": code}}
 
 
@@ -78,12 +90,12 @@ def period_page(start: date, end: date, code: str | None, before: int | None, ex
     if end < start or end == date.max:
         raise HTTPException(422, "Periksa urutan tanggal mulai dan selesai.")
     fields = EXPORT_FIELDS if export else REVIEW_FIELDS
-    query = _get_supabase_client().table("research_turns").select(
-        f"{fields},research_participants!inner(code)"
-    ).gte(
-        "occurred_at", datetime.combine(start, time.min, WITA).isoformat()
-    ).lt(
-        "occurred_at", datetime.combine(end + timedelta(days=1), time.min, WITA).isoformat()
+    query = (
+        _get_supabase_client()
+        .table("research_turns")
+        .select(f"{fields},research_participants!inner(code)")
+        .gte("occurred_at", datetime.combine(start, time.min, WITA).isoformat())
+        .lt("occurred_at", datetime.combine(end + timedelta(days=1), time.min, WITA).isoformat())
     )
     if code:
         query = query.eq("research_participants.code", code)
@@ -101,7 +113,9 @@ def period_page(start: date, end: date, code: str | None, before: int | None, ex
 
 @router.get("/turns")
 def list_turns(
-    start: date, end: date, code: str | None = Query(None, pattern=CODE_PATTERN),
+    start: date,
+    end: date,
+    code: str | None = Query(None, pattern=CODE_PATTERN),
     before: int | None = Query(None, gt=0),
 ):
     return period_page(start, end, code, before, export=False)
@@ -109,7 +123,9 @@ def list_turns(
 
 @router.get("/export")
 def export_turns(
-    start: date, end: date, code: str | None = Query(None, pattern=CODE_PATTERN),
+    start: date,
+    end: date,
+    code: str | None = Query(None, pattern=CODE_PATTERN),
     before: int | None = Query(None, gt=0),
 ):
     return period_page(start, end, code, before, export=True)
@@ -118,19 +134,28 @@ def export_turns(
 @router.get("/turns/{request_id}/context")
 def get_context(request_id: UUID, before: int | None = Query(None, gt=0)):
     db = _get_supabase_client()
-    selected = db.table("research_turns").select(
-        "id,participant_id,session_code"
-    ).eq("request_id", str(request_id)).limit(1).execute().data
+    selected = (
+        db.table("research_turns")
+        .select("id,participant_id,session_code")
+        .eq("request_id", str(request_id))
+        .limit(1)
+        .execute()
+        .data
+    )
     if not selected:
         raise HTTPException(404, "Rekaman tidak ditemukan.")
     target = selected[0]
-    rows = db.table("research_turns").select(
-        "id,request_id,occurred_at,question,answer,disposition"
-    ).eq("participant_id", target["participant_id"]).eq(
-        "session_code", target["session_code"]
-    ).lt("id", min(target["id"], before or target["id"])).order(
-        "id", desc=True
-    ).limit(PAGE_SIZE + 1).execute().data
+    rows = (
+        db.table("research_turns")
+        .select("id,request_id,occurred_at,question,answer,disposition")
+        .eq("participant_id", target["participant_id"])
+        .eq("session_code", target["session_code"])
+        .lt("id", min(target["id"], before or target["id"]))
+        .order("id", desc=True)
+        .limit(PAGE_SIZE + 1)
+        .execute()
+        .data
+    )
     data = rows[:PAGE_SIZE]
     return {"data": data, "next_before": data[-1]["id"] if len(rows) > PAGE_SIZE else None}
 
@@ -142,9 +167,14 @@ def review_turn(request_id: UUID, review: TurnReview):
     db = _get_supabase_client()
     # R1: cari rekaman berdasarkan request_id. Hanya kolom answer yang dibaca, untuk mengetahui
     # apakah rekaman ini punya jawaban asli.
-    row = db.table("research_turns").select("answer").eq(
-        "request_id", str(request_id)
-    ).limit(1).execute().data
+    row = (
+        db.table("research_turns")
+        .select("answer")
+        .eq("request_id", str(request_id))
+        .limit(1)
+        .execute()
+        .data
+    )
     # R1 -> R2: rekaman tidak ditemukan -> HTTP 404 sebelum menyimpan apa pun (WB08).
     if not row:
         raise HTTPException(404, "Rekaman tidak ditemukan.")
@@ -161,24 +191,36 @@ def review_turn(request_id: UUID, review: TurnReview):
         # Jika lengkap -> R14: kedua salinan dipertahankan, lanjut ke R16 (WB09, WB10, WB14).
         if not question or answer == "":
             # R13: salinan belum lengkap -> HTTP 422, tidak ada yang disimpan (WB11, WB12).
-            raise HTTPException(422, "Isi salinan yang sudah diperiksa sebelum memasukkan pesan ke ekspor.")
+            raise HTTPException(
+                422, "Isi salinan yang sudah diperiksa sebelum memasukkan pesan ke ekspor."
+            )
     else:
         # R15: status selain study (practice/test/pending) tidak masuk ekspor penelitian,
         # sehingga kedua salinan dikosongkan menjadi None (WB13, WB19, WB20).
         question = None
         answer = None
     # R16: simpan status dan salinan ke tabel research_turns.
-    result = db.table("research_turns").update({
-        "disposition": review.disposition,
-        "reviewed_question": question,
-        "reviewed_answer": answer,
-    }).eq("request_id", str(request_id)).execute().data
+    result = (
+        db.table("research_turns")
+        .update(
+            {
+                "disposition": review.disposition,
+                "reviewed_question": question,
+                "reviewed_answer": answer,
+            }
+        )
+        .eq("request_id", str(request_id))
+        .execute()
+        .data
+    )
     # R17: pembaruan tidak mengembalikan baris (rekaman hilang di antara baca dan simpan) -> HTTP 404 (WB14).
     if not result:
         raise HTTPException(404, "Rekaman tidak ditemukan.")
     # R18: kembalikan status dan salinan yang tersimpan -> R19 selesai (WB09, WB10, WB13, WB19, WB20).
-    return {"data": {
-        "disposition": review.disposition,
-        "reviewed_question": question,
-        "reviewed_answer": answer,
-    }}
+    return {
+        "data": {
+            "disposition": review.disposition,
+            "reviewed_question": question,
+            "reviewed_answer": answer,
+        }
+    }

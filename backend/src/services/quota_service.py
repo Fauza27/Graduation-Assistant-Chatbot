@@ -15,10 +15,7 @@ from src.monitoring.errors import SupabaseServiceError
 
 
 def check_and_update_quota(
-    user_id: str,
-    daily_limit: int | None = None,
-    *,
-    allow_on_failure: bool = True,
+    user_id: str, daily_limit: int | None = None, *, allow_on_failure: bool = True
 ) -> bool:
     """
     Atomically increment quota and check daily limit via RPC.
@@ -31,13 +28,13 @@ def check_and_update_quota(
     Returns:
         True if user is still under the daily limit and quota was incremented.
         False if user has reached the limit.
-        
+
     Raises SupabaseServiceError when the quota is unavailable and
     allow_on_failure is False.
     """
     today = _get_current_date()
     settings = get_settings()
-    
+
     # Use provided limit or fall back to settings
     limit = daily_limit if daily_limit is not None else settings.RATE_LIMIT_REQUESTS
 
@@ -45,11 +42,7 @@ def check_and_update_quota(
         supabase = _get_supabase_client()
         response = supabase.rpc(
             "increment_quota_if_under_limit",
-            {
-                "p_user_id": str(user_id),
-                "p_date": today,
-                "p_daily_limit": limit,
-            },
+            {"p_user_id": str(user_id), "p_date": today, "p_daily_limit": limit},
         ).execute()
 
         # RPC mengembalikan BOOLEAN (lihat scripts/supabase_migration_quota_rpc.sql).

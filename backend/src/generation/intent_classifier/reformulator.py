@@ -58,9 +58,7 @@ class QueryReformulator:
     def __init__(self, llm: Optional[ChatOpenAI] = None) -> None:
         self._llm = llm if llm is not None else _get_default_llm()
 
-    def reformulate(
-        self, message: str, memory: ConversationMemory,
-    ) -> tuple[str, RewriteMethod]:
+    def reformulate(self, message: str, memory: ConversationMemory) -> tuple[str, RewriteMethod]:
         # Normalisasi istilah; jika tidak ada riwayat atau pertanyaan sudah mandiri, kembalikan apa adanya.
         message = normalize_query(message)
         if not memory.has_prior_context or not needs_rewrite(message):
@@ -76,26 +74,28 @@ class QueryReformulator:
             return fallback, RewriteMethod.RULE
         return message, RewriteMethod.NONE
 
-    def _rewrite_with_llm(
-        self, message: str, memory: ConversationMemory,
-    ) -> Optional[str]:
+    def _rewrite_with_llm(self, message: str, memory: ConversationMemory) -> Optional[str]:
         # Bahan untuk LLM: ringkasan riwayat, panduan terakhir yang disebut pengguna, dan jalur Non-Skripsi terakhir.
         history = memory.get_conversation_summary(
-            max_content_length=1200, exclude_current_user_turn=False,
+            max_content_length=1200, exclude_current_user_turn=False
         )
         user_topic = _extract_last_topic(memory)
         track = _extract_last_track(memory)
         try:
-            response = self._llm.invoke([
-                SystemMessage(content=REFORMULATION_PROMPT),
-                HumanMessage(content=(
-                    f"Domain terakhir yang disebut pengguna (bukan batas perbandingan): "
-                    f"{user_topic or 'Belum jelas; periksa pesan pengguna dan ringkasan'}\n\n"
-                    f"Jalur terakhir yang disebut pengguna (bukan fakta kelayakan): "
-                    f"{track or 'Belum disebut'}\n\n"
-                    f"RIWAYAT (DATA):\n{history}\n\nPERTANYAAN TERBARU (DATA):\n{message}"
-                )),
-            ])
+            response = self._llm.invoke(
+                [
+                    SystemMessage(content=REFORMULATION_PROMPT),
+                    HumanMessage(
+                        content=(
+                            f"Domain terakhir yang disebut pengguna (bukan batas perbandingan): "
+                            f"{user_topic or 'Belum jelas; periksa pesan pengguna dan ringkasan'}\n\n"
+                            f"Jalur terakhir yang disebut pengguna (bukan fakta kelayakan): "
+                            f"{track or 'Belum disebut'}\n\n"
+                            f"RIWAYAT (DATA):\n{history}\n\nPERTANYAAN TERBARU (DATA):\n{message}"
+                        )
+                    ),
+                ]
+            )
             # Pemeriksaan hasil tulis ulang. Hasil ditolak (None) jika:
             # - kosong atau terlalu panjang,
             rewritten = response.content.strip().strip('"“”')
@@ -114,9 +114,9 @@ class QueryReformulator:
                 return None
             # Detect answer-like numerical additions without a list of campus facts.
             # - menambahkan angka yang tidak pernah ditulis pengguna (mencegah LLM menyelipkan jawaban),
-            user_text = " ".join([
-                message, *(turn.content for turn in memory.turns if turn.role == "user"),
-            ])
+            user_text = " ".join(
+                [message, *(turn.content for turn in memory.turns if turn.role == "user")]
+            )
             if set(re.findall(r"\d+(?:[.,]\d+)*", rewritten)) - set(
                 re.findall(r"\d+(?:[.,]\d+)*", user_text)
             ):
@@ -135,18 +135,15 @@ class QueryReformulator:
             return None
 
     @staticmethod
-    def _preserve_user_scope(
-        rewritten: str, message: str, memory: ConversationMemory,
-    ) -> str:
+    def _preserve_user_scope(rewritten: str, message: str, memory: ConversationMemory) -> str:
         """Carry user-named scope only; never inject a guide clause or answer."""
         # Jika pertanyaan sudah menyebut panduan, tidak perlu ditambah apa pun.
         if explicit_domains(message):
             return rewritten
         # Pertanyaan perbandingan ("yang mana", "antara") membawa semua panduan yang baru disebut.
-        comparison = bool(re.search(
-            r"\b(?:yang mana|yang bisa|yang wajib|dibanding|antara)\b",
-            message, re.I,
-        ))
+        comparison = bool(
+            re.search(r"\b(?:yang mana|yang bisa|yang wajib|dibanding|antara)\b", message, re.I)
+        )
         domains = _recent_user_domains(memory) if comparison else ()
         if len(domains) > 1:
             if not set(domains).issubset(explicit_domains(rewritten)):
@@ -164,9 +161,9 @@ class QueryReformulator:
             if track not in rewritten.lower():
                 additions.append(track)
         # An explicitly named new stage takes precedence over the old stage.
-        current_stage = any(name in message.lower() for name in (
-            "seminar proposal", "seminar hasil", "pendadaran",
-        ))
+        current_stage = any(
+            name in message.lower() for name in ("seminar proposal", "seminar hasil", "pendadaran")
+        )
         if stage and not current_stage and stage not in rewritten.lower():
             additions.append(stage)
         if additions:
@@ -175,9 +172,7 @@ class QueryReformulator:
 
 
 def reformulate_query(
-    message: str,
-    memory: ConversationMemory,
-    llm: ChatOpenAI | None = None,
+    message: str, memory: ConversationMemory, llm: ChatOpenAI | None = None
 ) -> tuple[str, RewriteMethod]:
     reformulator = _get_default_reformulator() if llm is None else QueryReformulator(llm)
     return reformulator.reformulate(message, memory)
@@ -192,12 +187,14 @@ def _get_default_reformulator() -> QueryReformulator:
 # ATAU memakai kata rujukan (itu, ini, tersebut, tadi, sama, beda, juga, kalau, terus, berarti) atau akhiran -nya.
 def needs_rewrite(query: str) -> bool:
     """Conservatively identify references, including informal student wording."""
-    return not explicit_domains(query) or bool(re.search(
-        r"\b(?:itu|ini|tersebut|tadi|sama|beda|juga|kalau|terus|berarti)\b|"
-        r"\b\w+(?:-nya|nya)\b",
-        query,
-        re.IGNORECASE,
-    ))
+    return not explicit_domains(query) or bool(
+        re.search(
+            r"\b(?:itu|ini|tersebut|tadi|sama|beda|juga|kalau|terus|berarti)\b|"
+            r"\b\w+(?:-nya|nya)\b",
+            query,
+            re.IGNORECASE,
+        )
+    )
 
 
 def _extract_last_topic(memory: ConversationMemory) -> Optional[str]:
@@ -217,9 +214,7 @@ def _extract_last_track(memory: ConversationMemory) -> Optional[str]:
         if turn.role != "user":
             continue
         match = re.search(
-            r"\bjalur\s+(karya\s+ilmiah|profesional|wirausaha)\b",
-            turn.content,
-            re.IGNORECASE,
+            r"\bjalur\s+(karya\s+ilmiah|profesional|wirausaha)\b", turn.content, re.IGNORECASE
         )
         if match:
             return f"jalur {match.group(1).lower()}"
@@ -234,7 +229,8 @@ def _recent_user_tracks(memory: ConversationMemory) -> tuple[str, ...]:
         if turn.role != "user":
             continue
         tracks = tuple(
-            f"jalur {name}" for name in ("karya ilmiah", "profesional", "wirausaha")
+            f"jalur {name}"
+            for name in ("karya ilmiah", "profesional", "wirausaha")
             if re.search(rf"\b{name}\b", turn.content, re.IGNORECASE)
         )
         if tracks:
@@ -288,40 +284,18 @@ def normalize_query(query: str) -> str:
         query,
     )
 
-    query = re.sub(
-        r"(?i)(?<!\w)(?:pi|p\.?\s*i\.?)(?!\w)",
-        "Penulisan Ilmiah",
-        query,
-    )
-    query = re.sub(
-        r"(?i)Penulisan Ilmiah\s*\(Penulisan Ilmiah\)",
-        "Penulisan Ilmiah",
-        query,
-    )
+    query = re.sub(r"(?i)(?<!\w)(?:pi|p\.?\s*i\.?)(?!\w)", "Penulisan Ilmiah", query)
+    query = re.sub(r"(?i)Penulisan Ilmiah\s*\(Penulisan Ilmiah\)", "Penulisan Ilmiah", query)
 
     query = re.sub(
-        r"(?i)\b(?:(?:tugas\s+akhir|ta)\s+)?non[\s-]*skripsi\b",
-        "Tugas Akhir Non Skripsi",
-        query,
+        r"(?i)\b(?:(?:tugas\s+akhir|ta)\s+)?non[\s-]*skripsi\b", "Tugas Akhir Non Skripsi", query
     )
 
-    query = re.sub(
-        r"(?i)\bpenulisan\s+imliah\b",
-        "Penulisan Ilmiah",
-        query,
-    )
+    query = re.sub(r"(?i)\bpenulisan\s+imliah\b", "Penulisan Ilmiah", query)
 
-    query = re.sub(
-        r"(?i)\bapa\s+itu\s+(.+)",
-        r"Apa yang dimaksud dengan \1",
-        query,
-    )
+    query = re.sub(r"(?i)\bapa\s+itu\s+(.+)", r"Apa yang dimaksud dengan \1", query)
 
-    return re.sub(
-        r"\s+",
-        " ",
-        query,
-    ).strip()
+    return re.sub(r"\s+", " ", query).strip()
 
 
 def _recent_user_domains(memory: ConversationMemory) -> tuple[str, ...]:
@@ -338,8 +312,4 @@ def _recent_user_domains(memory: ConversationMemory) -> tuple[str, ...]:
 @lru_cache(maxsize=1)
 def _get_default_llm() -> ChatOpenAI:
     settings = get_settings()
-    return create_chat_model(
-        settings.llm_model,
-        settings.open_api_key,
-        max_tokens=200,
-    )
+    return create_chat_model(settings.llm_model, settings.open_api_key, max_tokens=200)

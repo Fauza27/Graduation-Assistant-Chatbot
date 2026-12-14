@@ -12,9 +12,7 @@ from loguru import logger
 
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
-_KEYWORDS_PATH = (
-    _PROJECT_ROOT / "config" / "section_keywords.yaml"
-)
+_KEYWORDS_PATH = _PROJECT_ROOT / "config" / "section_keywords.yaml"
 
 SectionConfidence = Literal["low", "medium", "high"]
 
@@ -46,9 +44,7 @@ _PI_KEYWORDS_INSENSITIVE = [
     "judul pi",
 ]
 
-_PI_KEYWORDS_CASE_SENSITIVE = [
-    "PI",
-]
+_PI_KEYWORDS_CASE_SENSITIVE = ["PI"]
 
 _KKP_KEYWORDS = [
     "kuliah kerja praktik",
@@ -96,51 +92,30 @@ _SKRIPSI_KEYWORDS = [
     "panduan skripsi",
 ]
 
-_SOURCE_PI = (
-    "Panduan Penyusunan Penulisan Imliah (PI) Cetak"
-)
+_SOURCE_PI = "Panduan Penyusunan Penulisan Imliah (PI) Cetak"
 
-_SOURCE_KKP = (
-    "Panduan Penyusunan Kuliah Kerja Praktik (KKP) Cetak"
-)
+_SOURCE_KKP = "Panduan Penyusunan Kuliah Kerja Praktik (KKP) Cetak"
 
-_SOURCE_SKRIPSI = (
-    "Panduan Penulisan Tugas Akhir Skripsi - "
-    "STMIK Widya Cipta Dharma (2024)"
-)
+_SOURCE_SKRIPSI = "Panduan Penulisan Tugas Akhir Skripsi - " "STMIK Widya Cipta Dharma (2024)"
 
 _SOURCE_NON_SKRIPSI = (
-    "Panduan Penulisan Tugas Akhir Non Skripsi - "
-    "STMIK Widya Cipta Dharma (2024)"
+    "Panduan Penulisan Tugas Akhir Non Skripsi - " "STMIK Widya Cipta Dharma (2024)"
 )
 
 
-def extract_query_components(
-    query: str,
-) -> ParsedQuery:
+def extract_query_components(query: str) -> ParsedQuery:
     """
     Parse a natural-language query into semantic query + filters.
     """
 
-    logger.debug(
-        "Analyzing query: '{}'",
-        query,
-    )
+    logger.debug("Analyzing query: '{}'", query)
 
     query_lower = query.lower()
 
-    source = _detect_source(
-        query_lower,
-        raw_query=query,
-    )
+    source = _detect_source(query_lower, raw_query=query)
 
-    section, confidence = _detect_section(
-        query_lower
-    )
-    section_filter = _resolve_section_filter(
-        section,
-        source,
-    )
+    section, confidence = _detect_section(query_lower)
+    section_filter = _resolve_section_filter(section, source)
 
     filters: dict[str, str] = {}
 
@@ -158,11 +133,7 @@ def extract_query_components(
         )
 
     logger.info(
-        "Query analyzed — semantic='{}' | "
-        "filters={} | confidence={}",
-        query,
-        filters,
-        confidence,
+        "Query analyzed — semantic='{}' | " "filters={} | confidence={}", query, filters, confidence
     )
 
     return ParsedQuery(
@@ -175,10 +146,7 @@ def extract_query_components(
     )
 
 
-def _detect_source(
-    query_lower: str,
-    raw_query: str = "",
-) -> str | None:
+def _detect_source(query_lower: str, raw_query: str = "") -> str | None:
     """
     Detect the source filter from the query.
 
@@ -186,34 +154,21 @@ def _detect_source(
     "non skripsi" does not accidentally match "skripsi".
     """
 
-    is_non_skripsi_explicit = _contains_any(
-        query_lower,
-        _NON_SKRIPSI_EXPLICIT_KEYWORDS,
-    )
+    is_non_skripsi_explicit = _contains_any(query_lower, _NON_SKRIPSI_EXPLICIT_KEYWORDS)
 
     # Remove non-skripsi phrases before checking skripsi.
     skripsi_query = query_lower
 
     for keyword in _NON_SKRIPSI_EXPLICIT_KEYWORDS:
-        skripsi_query = skripsi_query.replace(
-            keyword,
-            " ",
-        )
+        skripsi_query = skripsi_query.replace(keyword, " ")
 
-    is_skripsi = _contains_any(
-        skripsi_query,
-        _SKRIPSI_KEYWORDS,
+    is_skripsi = _contains_any(skripsi_query, _SKRIPSI_KEYWORDS)
+
+    is_pi = _contains_any(query_lower, _PI_KEYWORDS_INSENSITIVE) or (
+        bool(raw_query) and _contains_any(raw_query, _PI_KEYWORDS_CASE_SENSITIVE)
     )
 
-    is_pi = (
-        _contains_any(query_lower, _PI_KEYWORDS_INSENSITIVE)
-        or (bool(raw_query) and _contains_any(raw_query, _PI_KEYWORDS_CASE_SENSITIVE))
-    )
-
-    is_kkp = _contains_any(
-        query_lower,
-        _KKP_KEYWORDS,
-    )
+    is_kkp = _contains_any(query_lower, _KKP_KEYWORDS)
 
     matched_sources: list[str] = []
 
@@ -237,30 +192,20 @@ def _detect_source(
     # Track names identify Non-Skripsi only when the query did not already
     # name another guide explicitly. This prevents phrases such as
     # "karya ilmiah pada skripsi" from overriding the explicit Skripsi domain.
-    if not matched_sources and _contains_any(
-        query_lower,
-        _NON_SKRIPSI_TRACK_KEYWORDS,
-    ):
+    if not matched_sources and _contains_any(query_lower, _NON_SKRIPSI_TRACK_KEYWORDS):
         return _SOURCE_NON_SKRIPSI
 
     return None
 
 
-def _contains_any(
-    text: str,
-    keywords: list[str],
-) -> bool:
+def _contains_any(text: str, keywords: list[str]) -> bool:
     """Return True when at least one keyword matches."""
 
-    return any(
-        _matches_keyword(text, keyword)
-        for keyword in keywords
-    )
+    return any(_matches_keyword(text, keyword) for keyword in keywords)
 
 
 def _detect_section(
-    query_lower: str,
-    min_matches_for_filter: int = 2,
+    query_lower: str, min_matches_for_filter: int = 2
 ) -> tuple[str | None, SectionConfidence]:
     """
     Detect the most likely section.
@@ -283,38 +228,23 @@ def _detect_section(
     matched_sections: list[tuple[str, int]] = []
 
     for section, keywords in SECTION_KEYWORDS.items():
-        match_count = sum(
-            1
-            for keyword in keywords
-            if _matches_keyword(
-                query_lower,
-                keyword,
-            )
-        )
+        match_count = sum(1 for keyword in keywords if _matches_keyword(query_lower, keyword))
 
         if match_count > 0:
-            matched_sections.append(
-                (section, match_count)
-            )
+            matched_sections.append((section, match_count))
 
     if not matched_sections:
         return None, "low"
 
-    matched_sections.sort(
-        key=lambda item: item[1],
-        reverse=True,
-    )
+    matched_sections.sort(key=lambda item: item[1], reverse=True)
 
-    best_section, best_count = (
-        matched_sections[0]
-    )
+    best_section, best_count = matched_sections[0]
 
     if best_count >= min_matches_for_filter:
         return best_section, "high"
 
     logger.debug(
-        "Section '{}' matched only {} keyword(s); "
-        "skipping section filter for broader coverage",
+        "Section '{}' matched only {} keyword(s); " "skipping section filter for broader coverage",
         best_section,
         best_count,
     )
@@ -322,10 +252,7 @@ def _detect_section(
     return None, "medium"
 
 
-def _matches_keyword(
-    text: str,
-    keyword: str,
-) -> bool:
+def _matches_keyword(text: str, keyword: str) -> bool:
     """
     Match a keyword against text.
 
@@ -336,16 +263,10 @@ def _matches_keyword(
     if " " in keyword or "-" in keyword:
         return keyword in text
 
-    return re.search(
-        rf"\b{re.escape(keyword)}\b",
-        text,
-    ) is not None
+    return re.search(rf"\b{re.escape(keyword)}\b", text) is not None
 
 
-def _resolve_section_filter(
-    section: str | None,
-    source: str | None,
-) -> str | None:
+def _resolve_section_filter(section: str | None, source: str | None) -> str | None:
     """Return a section substring that is safe for the selected source.
 
     The retrieval RPC performs a substring match. A bare Roman numeral is
@@ -359,10 +280,7 @@ def _resolve_section_filter(
     if section is None:
         return None
 
-    source_independent_sections = {
-        "Lampiran",
-        "Surat Keputusan",
-    }
+    source_independent_sections = {"Lampiran", "Surat Keputusan"}
 
     if section in source_independent_sections:
         return section
@@ -404,9 +322,7 @@ def _resolve_section_filter(
     return filters_by_source.get(source, {}).get(section)
 
 
-def _load_section_keywords(
-    path: Path = _KEYWORDS_PATH,
-) -> dict[str, list[str]]:
+def _load_section_keywords(path: Path = _KEYWORDS_PATH) -> dict[str, list[str]]:
     """
     Load section keywords from YAML.
 
@@ -415,60 +331,37 @@ def _load_section_keywords(
     """
 
     if not path.exists():
-        logger.error(
-            "Section keywords file not found: {}",
-            path,
-        )
+        logger.error("Section keywords file not found: {}", path)
         return {}
 
     try:
-        with path.open(
-            "r",
-            encoding="utf-8",
-        ) as file:
+        with path.open("r", encoding="utf-8") as file:
             data = yaml.safe_load(file) or {}
     except Exception as exc:
-        logger.error(
-            "Failed to load section keywords from {}: {}",
-            path,
-            exc,
-        )
+        logger.error("Failed to load section keywords from {}: {}", path, exc)
         return {}
 
     if not isinstance(data, dict):
-        logger.error(
-            "Invalid section keywords format in {}: "
-            "expected a mapping",
-            path,
-        )
+        logger.error("Invalid section keywords format in {}: " "expected a mapping", path)
         return {}
 
     normalized: dict[str, list[str]] = {}
 
     for section, keywords in data.items():
         if not isinstance(section, str):
-            logger.warning(
-                "Skipping non-string section name: {!r}",
-                section,
-            )
+            logger.warning("Skipping non-string section name: {!r}", section)
             continue
 
         if not isinstance(keywords, list):
-            logger.warning(
-                "Section '{}' has non-list value; skipping",
-                section,
-            )
+            logger.warning("Section '{}' has non-list value; skipping", section)
             continue
 
-        normalized[section] = _normalize_keywords(
-            keywords
-        )
+        normalized[section] = _normalize_keywords(keywords)
 
     _warn_on_duplicate_keywords(normalized)
 
     logger.info(
-        "Loaded section keywords from {}: "
-        "{} sections, {} keywords total",
+        "Loaded section keywords from {}: " "{} sections, {} keywords total",
         path.name,
         len(normalized),
         sum(len(keywords) for keywords in normalized.values()),
@@ -477,9 +370,7 @@ def _load_section_keywords(
     return normalized
 
 
-def _normalize_keywords(
-    keywords: list,
-) -> list[str]:
+def _normalize_keywords(keywords: list) -> list[str]:
     """Normalize and deduplicate keywords within one section."""
 
     seen: set[str] = set()
@@ -500,9 +391,7 @@ def _normalize_keywords(
     return normalized
 
 
-def _warn_on_duplicate_keywords(
-    mapping: dict[str, list[str]],
-) -> None:
+def _warn_on_duplicate_keywords(mapping: dict[str, list[str]]) -> None:
     """
     Warn when a keyword belongs to multiple sections.
 
@@ -513,36 +402,22 @@ def _warn_on_duplicate_keywords(
 
     for section, keywords in mapping.items():
         for keyword in keywords:
-            keyword_to_sections.setdefault(
-                keyword,
-                [],
-            ).append(section)
+            keyword_to_sections.setdefault(keyword, []).append(section)
 
     duplicates = {
-        keyword: sections
-        for keyword, sections in keyword_to_sections.items()
-        if len(sections) > 1
+        keyword: sections for keyword, sections in keyword_to_sections.items() if len(sections) > 1
     }
 
     if not duplicates:
         return
 
     logger.warning(
-        "{} keyword(s) appear in multiple sections "
-        "(may cause classification ambiguity)",
+        "{} keyword(s) appear in multiple sections " "(may cause classification ambiguity)",
         len(duplicates),
     )
 
-    for keyword, sections in list(
-        duplicates.items()
-    )[:5]:
-        logger.warning(
-            "  '{}' → {}",
-            keyword,
-            sections,
-        )
+    for keyword, sections in list(duplicates.items())[:5]:
+        logger.warning("  '{}' → {}", keyword, sections)
 
 
-SECTION_KEYWORDS: dict[str, list[str]] = (
-    _load_section_keywords()
-)
+SECTION_KEYWORDS: dict[str, list[str]] = _load_section_keywords()

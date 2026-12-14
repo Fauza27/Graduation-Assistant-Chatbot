@@ -35,24 +35,33 @@ def test_save_keeps_omitted_fields_and_sends_one_atomic_operation():
     result = chunk_mutations.save_chunk("child", "admin", client, content=" New text ")
 
     assert result["content_changed"] is True
-    client.rpc.assert_called_once_with("save_knowledge_chunk", {
-        "p_child_id": "child", "p_admin_id": "admin", "p_title": None,
-        "p_pages": None, "p_content": "New text",
-    })
+    client.rpc.assert_called_once_with(
+        "save_knowledge_chunk",
+        {
+            "p_child_id": "child",
+            "p_admin_id": "admin",
+            "p_title": None,
+            "p_pages": None,
+            "p_content": "New text",
+        },
+    )
     client.table.assert_not_called()
 
 
-@pytest.mark.parametrize("code,expected", [
-    ("P0002", ResourceNotFoundError),
-    ("40001", chunk_mutations.ChunkConflictError),
-    ("22023", ValueError),
-    ("08006", APIError),
-])
+@pytest.mark.parametrize(
+    "code,expected",
+    [
+        ("P0002", ResourceNotFoundError),
+        ("40001", chunk_mutations.ChunkConflictError),
+        ("22023", ValueError),
+        ("08006", APIError),
+    ],
+)
 def test_rpc_errors_preserve_api_semantics(code, expected):
     client = Mock()
-    client.rpc.return_value.execute.side_effect = APIError({
-        "code": code, "message": "operation failed", "details": None, "hint": None,
-    })
+    client.rpc.return_value.execute.side_effect = APIError(
+        {"code": code, "message": "operation failed", "details": None, "hint": None}
+    )
     with pytest.raises(expected):
         chunk_mutations.delete_chunk("child", client)
 
@@ -65,9 +74,10 @@ def test_successful_embedding_publishes_through_atomic_rpc(monkeypatch):
     chunk_mutations.process_chunk_reembed("log", "child", "Latest draft", client)
 
     embed.assert_called_once_with("Latest draft")
-    client.rpc.assert_called_once_with("complete_chunk_reembed", {
-        "p_log_id": "log", "p_child_id": "child", "p_embedding": [0.1, 0.2],
-    })
+    client.rpc.assert_called_once_with(
+        "complete_chunk_reembed",
+        {"p_log_id": "log", "p_child_id": "child", "p_embedding": [0.1, 0.2]},
+    )
     client.table.assert_not_called()
 
 
@@ -81,9 +91,10 @@ def test_embedding_failure_does_not_publish_or_mask_original_error(monkeypatch):
         chunk_mutations.process_chunk_reembed("log", "child", "New text", client)
 
     assert exc.value is failure
-    client.rpc.assert_called_once_with("fail_chunk_reembed", {
-        "p_log_id": "log", "p_child_id": "child", "p_error": "embedding unavailable",
-    })
+    client.rpc.assert_called_once_with(
+        "fail_chunk_reembed",
+        {"p_log_id": "log", "p_child_id": "child", "p_error": "embedding unavailable"},
+    )
 
 
 def test_parent_conflict_is_not_reported_as_success(monkeypatch):
@@ -96,7 +107,8 @@ def test_parent_conflict_is_not_reported_as_success(monkeypatch):
         chunk_mutations.process_chunk_reembed("log", "child", "New text", client)
 
     assert [call.args[0] for call in client.rpc.call_args_list] == [
-        "complete_chunk_reembed", "fail_chunk_reembed",
+        "complete_chunk_reembed",
+        "fail_chunk_reembed",
     ]
 
 
@@ -105,9 +117,9 @@ def test_delete_conflict_maps_to_http_409():
     from src.api.admin import delete_chunk_endpoint
 
     client = Mock()
-    client.rpc.return_value.execute.side_effect = APIError({
-        "code": "40001", "message": "Reembedding in progress",
-    })
+    client.rpc.return_value.execute.side_effect = APIError(
+        {"code": "40001", "message": "Reembedding in progress"}
+    )
     with pytest.raises(HTTPException) as exc:
         delete_chunk_endpoint("child", admin={"sub": "admin"}, supabase=client)
     assert exc.value.status_code == 409
@@ -119,7 +131,9 @@ def test_reembed_endpoint_schedules_reserved_content():
 
     client = Mock()
     client.rpc.return_value.execute.return_value.data = {
-        "log_id": "log", "parent_id": "parent", "old_content": "Original",
+        "log_id": "log",
+        "parent_id": "parent",
+        "old_content": "Original",
         "new_content": "Latest draft",
     }
     tasks = BackgroundTasks()

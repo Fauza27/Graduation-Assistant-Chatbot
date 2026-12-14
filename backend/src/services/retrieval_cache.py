@@ -104,7 +104,6 @@ class RevisionedRetrievalCache:
             return self._revision_reader()
         except Exception as exc:
             logger.warning(
-                "Retrieval cache bypassed: knowledge revision unavailable ({})",
-                type(exc).__name__,
+                "Retrieval cache bypassed: knowledge revision unavailable ({})", type(exc).__name__
             )
             return None

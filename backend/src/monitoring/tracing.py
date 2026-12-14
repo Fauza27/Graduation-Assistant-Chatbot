@@ -43,22 +43,17 @@ def configure_telemetry(app: Any) -> None:
                 )
             )
             if settings.OTEL_EXPORTER_OTLP_ENDPOINT:
-                from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
-                    OTLPSpanExporter,
-                )
+                from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
                 headers = _parse_headers(settings.OTEL_EXPORTER_OTLP_HEADERS)
                 exporter = OTLPSpanExporter(
-                    endpoint=settings.OTEL_EXPORTER_OTLP_ENDPOINT,
-                    headers=headers,
+                    endpoint=settings.OTEL_EXPORTER_OTLP_ENDPOINT, headers=headers
                 )
                 provider.add_span_processor(BatchSpanProcessor(exporter))
             trace.set_tracer_provider(provider)
             _configured = True
             _instrument_fastapi(app)
-            logger.info(
-                "OpenTelemetry aktif untuk service {}", settings.OTEL_SERVICE_NAME
-            )
+            logger.info("OpenTelemetry aktif untuk service {}", settings.OTEL_SERVICE_NAME)
         except Exception:
             logger.exception("OpenTelemetry gagal diinisialisasi")
             raise
@@ -69,10 +64,7 @@ def _instrument_fastapi(app: Any) -> None:
 
     if getattr(app.state, "otel_instrumented", False):
         return
-    FastAPIInstrumentor.instrument_app(
-        app,
-        excluded_urls="health,health/liveness,health/readiness",
-    )
+    FastAPIInstrumentor.instrument_app(app, excluded_urls="health,health/liveness,health/readiness")
     app.state.otel_instrumented = True
 
 

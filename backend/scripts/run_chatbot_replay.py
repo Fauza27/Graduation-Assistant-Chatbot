@@ -91,18 +91,24 @@ def main() -> None:
         session = {"name": old_session["name"], "interactions": []}
         report["sessions"].append(session)
         memory = ConversationMemory()
-        for old in old_session["interactions"][:args.limit]:
+        for old in old_session["interactions"][: args.limit]:
             started = time.perf_counter()
-            collector = new_collector(session_id=None, channel="local_replay", question=old["question"])
+            collector = new_collector(
+                session_id=None, channel="local_replay", question=old["question"]
+            )
             row = {"index": old["index"], "question": old["question"]}
             try:
                 plan = build_query_plan(old["question"], memory)
                 row["query_plan"] = asdict(plan)
-                retrieval = run_retrieval(plan.resolved_query, plan.rerank_query, plan.search_queries)
+                retrieval = run_retrieval(
+                    plan.resolved_query, plan.rerank_query, plan.search_queries
+                )
                 memory.add_user_turn(plan.normalized_query)
                 result = get_rag_generator().generate(
-                    old["question"], retrieval.parent_documents,
-                    memory.get_history_for_llm(), memory.summary,
+                    old["question"],
+                    retrieval.parent_documents,
+                    memory.get_history_for_llm(),
+                    memory.summary,
                     resolved_question=plan.resolved_query,
                 )
                 memory.add_assistant_turn(result["answer"])
@@ -121,10 +127,17 @@ def main() -> None:
                 row["metrics"] = collector.to_row()
                 session["interactions"].append(row)
                 clear_current()
-                args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-            print(f"{session['name']} #{row['index']}: {row['num_docs']} docs, {row['elapsed_seconds']}s", flush=True)
+                args.output.write_text(
+                    json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+                )
+            print(
+                f"{session['name']} #{row['index']}: {row['num_docs']} docs, {row['elapsed_seconds']}s",
+                flush=True,
+            )
     report["finished_at"] = datetime.now(timezone.utc).isoformat()
-    args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    args.output.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

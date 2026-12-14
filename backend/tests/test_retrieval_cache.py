@@ -46,9 +46,7 @@ def test_edit_or_delete_invalidates_cache_in_every_worker(revision_reader, updat
         revision, entry = worker.lookup("skripsi", "skripsi")
         assert revision == 2
         assert entry is None
-        assert worker.store_if_current(
-            revision, "skripsi", "skripsi", updated_documents, {}
-        )
+        assert worker.store_if_current(revision, "skripsi", "skripsi", updated_documents, {})
         _, entry = worker.lookup("skripsi", "skripsi")
         assert entry.documents == updated_documents
 
@@ -136,8 +134,16 @@ def test_reads_singleton_revision_without_caching_database_value(monkeypatch):
 
 @pytest.mark.parametrize(
     "rows",
-    [None, [], [{}], [{"revision": None}], [{"revision": -1}], [{"revision": True}],
-     [{"revision": "1"}], [{"revision": 1}, {"revision": 2}]],
+    [
+        None,
+        [],
+        [{}],
+        [{"revision": None}],
+        [{"revision": -1}],
+        [{"revision": True}],
+        [{"revision": "1"}],
+        [{"revision": 1}, {"revision": 2}],
+    ],
 )
 def test_missing_or_invalid_database_revision_is_rejected(monkeypatch, rows):
     client = Mock()

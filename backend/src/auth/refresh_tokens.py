@@ -63,19 +63,14 @@ class RefreshTokenService:
             raise InvalidRefreshTokenError("Refresh token tidak valid")
 
         row = result.data[0]
-        expires_at = datetime.fromisoformat(
-            str(row["expires_at"]).replace("Z", "+00:00")
-        )
+        expires_at = datetime.fromisoformat(str(row["expires_at"]).replace("Z", "+00:00"))
         if row.get("revoked_at"):
             self._supabase.rpc(
-                "revoke_refresh_token_family",
-                {"p_family_id": row["family_id"]},
+                "revoke_refresh_token_family", {"p_family_id": row["family_id"]}
             ).execute()
             raise InvalidRefreshTokenError("Refresh token sudah digunakan")
         if expires_at <= datetime.now(timezone.utc):
-            raise InvalidRefreshTokenError(
-                "Refresh token kedaluwarsa atau sudah digunakan"
-            )
+            raise InvalidRefreshTokenError("Refresh token kedaluwarsa atau sudah digunakan")
 
         payload = dict(row.get("token_payload") or {})
         payload["sub"] = str(row["subject_id"])
@@ -106,8 +101,7 @@ class RefreshTokenService:
     def revoke(self, token: str) -> None:
         try:
             self._supabase.rpc(
-                "revoke_refresh_token",
-                {"p_token_hash": _hash_token(token)},
+                "revoke_refresh_token", {"p_token_hash": _hash_token(token)}
             ).execute()
         except Exception as exc:
             # Logout tetap menghapus cookie di client. Kegagalan server dicatat
@@ -116,18 +110,10 @@ class RefreshTokenService:
 
 
 def set_refresh_cookie(
-    response: Response,
-    token: str,
-    role: str = "mahasiswa",
-    *,
-    persistent: bool = True,
+    response: Response, token: str, role: str = "mahasiswa", *, persistent: bool = True
 ) -> None:
     settings = get_settings()
-    max_age = (
-        settings.REFRESH_TOKEN_EXPIRATION_DAYS * 24 * 60 * 60
-        if persistent
-        else None
-    )
+    max_age = settings.REFRESH_TOKEN_EXPIRATION_DAYS * 24 * 60 * 60 if persistent else None
     response.set_cookie(
         key=refresh_cookie_name(role),
         value=token,
@@ -154,11 +140,7 @@ def clear_refresh_cookie(response: Response, role: str = "mahasiswa") -> None:
 
 def refresh_cookie_name(role: str = "mahasiswa") -> str:
     settings = get_settings()
-    return (
-        settings.ADMIN_REFRESH_COOKIE_NAME
-        if role == "admin"
-        else settings.REFRESH_COOKIE_NAME
-    )
+    return settings.ADMIN_REFRESH_COOKIE_NAME if role == "admin" else settings.REFRESH_COOKIE_NAME
 
 
 def _hash_token(token: str) -> str:

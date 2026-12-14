@@ -66,17 +66,12 @@ def test_long_child_uses_query_relevant_window():
         "section": "BAB II",
         "content": "unused parent",
         "matched_child_documents": [
-            {
-                "title": "Berkas Ujian",
-                "content": ("informasi umum " * 100) + late_fact,
-            }
+            {"title": "Berkas Ujian", "content": ("informasi umum " * 100) + late_fact}
         ],
     }
 
     pairs, truncated = reranker._build_pairs(
-        "Apa yang dicantumkan sebagai sumber kecocokan?",
-        [document],
-        "content",
+        "Apa yang dicantumkan sebagai sumber kecocokan?", [document], "content"
     )
 
     assert late_fact in pairs[0][1]

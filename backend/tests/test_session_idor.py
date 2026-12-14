@@ -9,7 +9,6 @@ from src.services.session_strategy import InMemorySessionStrategy, verify_sessio
 
 
 class TestSessionIDORProtection:
-
     def test_session_access_error_inherits_chat_error(self):
         """Pastikan SessionAccessError mewarisi ChatError dengan error_source='security_idor'."""
         err = SessionAccessError("user_A", "user_B")

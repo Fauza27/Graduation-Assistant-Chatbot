@@ -11,12 +11,7 @@ SESSION_TITLE_LIMIT = 40
 def build_session_title(turns: list[dict[str, Any]]) -> str:
     """Create a short session title from the first user message."""
     first_question = next(
-        (
-            str(turn.get("content", "")).strip()
-            for turn in turns
-            if turn.get("role") == "user"
-        ),
-        "",
+        (str(turn.get("content", "")).strip() for turn in turns if turn.get("role") == "user"), ""
     )
     if not first_question:
         return DEFAULT_SESSION_TITLE

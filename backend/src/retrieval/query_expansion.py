@@ -85,54 +85,35 @@ def expand_query(question: str) -> str:
         for long_form in long_forms:
             _append_variant(
                 variants,
-                _replace_token(
-                    question,
-                    acronym,
-                    long_form,
-                    case_sensitive=case_sensitive,
-                ),
+                _replace_token(question, acronym, long_form, case_sensitive=case_sensitive),
             )
 
     for long_form, acronyms in LONG_FORM_TO_ACRONYM.items():
         # Do not shorten the domain name "Tugas Akhir Non Skripsi" to TA.
-        if (
-            long_form == "tugas akhir"
-            and "tugas akhir non skripsi" in question_lower
-        ):
+        if long_form == "tugas akhir" and "tugas akhir non skripsi" in question_lower:
             continue
 
         for acronym in acronyms:
-            _append_variant(
-                variants,
-                _replace_phrase(question, long_form, acronym),
-            )
+            _append_variant(variants, _replace_phrase(question, long_form, acronym))
 
     # Prefer longer phrases so "sidang skripsi" is handled before "sidang".
     for phrase in sorted(PHRASE_EQUIVALENTS, key=len, reverse=True):
         for equivalent in PHRASE_EQUIVALENTS[phrase]:
             if equivalent.casefold() in question.casefold():
                 continue
-            _append_variant(
-                variants,
-                _replace_phrase(question, phrase, equivalent),
-            )
+            _append_variant(variants, _replace_phrase(question, phrase, equivalent))
 
     if len(variants) == 1:
         return question
 
     expanded = " OR ".join(variants)
     logger.debug(
-        "Lexical query expansion created {} alternative(s): {}",
-        len(variants) - 1,
-        variants[1:],
+        "Lexical query expansion created {} alternative(s): {}", len(variants) - 1, variants[1:]
     )
     return expanded
 
 
-def _append_variant(
-    variants: list[str],
-    candidate: str | None,
-) -> None:
+def _append_variant(variants: list[str], candidate: str | None) -> None:
     """Append one normalized, unique alternative within the safety cap."""
 
     if candidate is None or len(variants) >= MAX_QUERY_VARIANTS:
@@ -144,38 +125,18 @@ def _append_variant(
         variants.append(normalized)
 
 
-def _replace_token(
-    text: str,
-    token: str,
-    replacement: str,
-    *,
-    case_sensitive: bool,
-) -> str | None:
+def _replace_token(text: str, token: str, replacement: str, *, case_sensitive: bool) -> str | None:
     """Replace one complete token and return a changed query variant."""
 
     flags = 0 if case_sensitive else re.IGNORECASE
-    replaced, count = re.subn(
-        rf"\b{re.escape(token)}\b",
-        replacement,
-        text,
-        count=1,
-        flags=flags,
-    )
+    replaced, count = re.subn(rf"\b{re.escape(token)}\b", replacement, text, count=1, flags=flags)
     return replaced if count else None
 
 
-def _replace_phrase(
-    text: str,
-    phrase: str,
-    replacement: str,
-) -> str | None:
+def _replace_phrase(text: str, phrase: str, replacement: str) -> str | None:
     """Replace one complete phrase case-insensitively."""
 
     replaced, count = re.subn(
-        rf"(?<!\w){re.escape(phrase)}(?!\w)",
-        replacement,
-        text,
-        count=1,
-        flags=re.IGNORECASE,
+        rf"(?<!\w){re.escape(phrase)}(?!\w)", replacement, text, count=1, flags=re.IGNORECASE
     )
     return replaced if count else None

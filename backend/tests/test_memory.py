@@ -13,9 +13,7 @@ def _add_exchange(memory: ConversationMemory, question: str, answer: str) -> Non
 class TestConversationMemory:
     def test_compaction_keeps_recent_exchanges_and_applies_summary(self):
         memory = ConversationMemory(
-            max_history_tokens=40,
-            min_recent_turns=2,
-            summary_max_tokens=10,
+            max_history_tokens=40, min_recent_turns=2, summary_max_tokens=10
         )
         _add_exchange(memory, "syarat KKP " * 12, "jawaban KKP " * 12)
         _add_exchange(memory, "syarat PI", "jawaban PI")

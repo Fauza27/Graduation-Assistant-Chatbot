@@ -15,8 +15,7 @@ from src.retrieval.pipeline import (
 def _child(child_id: str, parent_id: str, score: float) -> HybridSearchResult:
     return HybridSearchResult(
         document=Document(
-            page_content=f"Isi {child_id}",
-            metadata={"child_id": child_id, "parent_id": parent_id},
+            page_content=f"Isi {child_id}", metadata={"child_id": child_id, "parent_id": parent_id}
         ),
         hybrid_score=score,
         child_id=child_id,
@@ -26,10 +25,7 @@ def _child(child_id: str, parent_id: str, score: float) -> HybridSearchResult:
 
 @patch("src.services.ai_services._get_parent_child_fetcher")
 @patch("src.services.ai_services._get_hybrid_searcher")
-def test_multi_query_results_are_merged_before_parent_fetch(
-    get_searcher: Mock,
-    get_fetcher: Mock,
-):
+def test_multi_query_results_are_merged_before_parent_fetch(get_searcher: Mock, get_fetcher: Mock):
     searcher = get_searcher.return_value
     searcher.search.side_effect = [
         [_child("c1", "p1", 0.8), _child("c2", "p2", 0.7)],
@@ -61,16 +57,10 @@ def test_multi_query_results_are_merged_before_parent_fetch(
 @patch("src.services.ai_services._get_parent_child_fetcher")
 @patch("src.services.ai_services._get_hybrid_searcher")
 def test_disabled_reranker_keeps_hybrid_parent_order(
-    get_searcher: Mock,
-    get_fetcher: Mock,
-    get_settings: Mock,
-    reranker: Mock,
+    get_searcher: Mock, get_fetcher: Mock, get_settings: Mock, reranker: Mock
 ):
     get_settings.return_value = SimpleNamespace(
-        reranker_enabled=False,
-        max_parent_for_rerank=8,
-        min_parent_for_rerank=3,
-        rerank_top_n=8,
+        reranker_enabled=False, max_parent_for_rerank=8, min_parent_for_rerank=3, rerank_top_n=8
     )
     get_searcher.return_value.search.return_value = [
         _child(f"c{i}", f"p{i}", 1 / i) for i in range(1, 5)
@@ -82,9 +72,7 @@ def test_disabled_reranker_keeps_hybrid_parent_order(
 
     result = run_retrieval("berapa lama ujian?")
 
-    assert [doc["parent_id"] for doc in result.parent_documents] == [
-        "p1", "p2", "p3", "p4",
-    ]
+    assert [doc["parent_id"] for doc in result.parent_documents] == ["p1", "p2", "p3", "p4"]
     assert all(doc["rerank_method"] == "disabled" for doc in result.parent_documents)
     assert all("cross_encoder_score" not in doc for doc in result.parent_documents)
     reranker.assert_not_called()
@@ -103,9 +91,7 @@ def test_identical_rules_in_different_guides_keep_both_sources():
 
 
 def test_negative_rerank_score_does_not_prove_missing_information():
-    settings = SimpleNamespace(
-        rerank_min_top_score=None, rerank_relative_gap=2.5, rerank_top_n=5,
-    )
+    settings = SimpleNamespace(rerank_min_top_score=None, rerank_relative_gap=2.5, rerank_top_n=5)
     evidence = {"parent_id": "requirements", "cross_encoder_score": -3.82}
     other = {"parent_id": "unrelated", "cross_encoder_score": -8.0}
     selected, _, _ = _select_reranked_documents([evidence, other], settings)
@@ -131,7 +117,7 @@ def test_explicit_domain_comparison_excludes_other_guides():
         {"domain": "PI", "title": "Seminar PI"},
     ]
     assert _filter_candidate_domains(
-        parents, "Apakah PI dan KKP harus menghadiri tiga seminar?",
+        parents, "Apakah PI dan KKP harus menghadiri tiga seminar?"
     ) == [parents[0], parents[2]]
 
 

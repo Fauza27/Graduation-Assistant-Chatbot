@@ -190,8 +190,7 @@ _CITATION_PREFIX = re.compile(
 )
 # Kata kerja sesudah nama panduan yang juga menandai kutipan ("Panduan KKP menyebutkan ...").
 _CITATION_VERB = re.compile(
-    r"\s+(?:menyebutkan|mengatur|menetapkan|menjelaskan|menyatakan|mencantumkan)\b",
-    re.IGNORECASE,
+    r"\s+(?:menyebutkan|mengatur|menetapkan|menjelaskan|menyatakan|mencantumkan)\b", re.IGNORECASE
 )
 _NAMED_GUIDE = re.compile(_GUIDE_REFERENCE, re.IGNORECASE)
 
@@ -202,9 +201,7 @@ class RAGGenerator:
     def generate(
         self,
         question: str,
-        context_documents: list[Document]
-        | list[dict[str, Any]]
-        | str,
+        context_documents: list[Document] | list[dict[str, Any]] | str,
         conversation_history: list[dict[str, Any]] | None = None,
         conversation_summary: str = "",
         return_sources: bool = True,
@@ -216,8 +213,7 @@ class RAGGenerator:
         resolved_question = resolved_question or question
 
         logger.info(
-            "Generating answer for '{}' "
-            "(history: {} messages)",
+            "Generating answer for '{}' " "(history: {} messages)",
             text_for_log(question, preview_length=60),
             len(history),
         )
@@ -256,27 +252,15 @@ class RAGGenerator:
         response, answer = _invoke_llm(messages, question)
 
         # Hitung token dan biaya, lalu catat ke monitoring.
-        usage = record_llm_usage(
-            response=response,
-            estimated_tokens=token_estimates,
-            answer=answer,
-        )
+        usage = record_llm_usage(response=response, estimated_tokens=token_estimates, answer=answer)
 
-        result = {
-            "answer": answer,
-            "usage": usage,
-        }
+        result = {"answer": answer, "usage": usage}
 
         # Kartu sumber hanya dibuat untuk panduan yang benar-benar dikutip dalam jawaban.
         if return_sources:
-            result["sources"] = build_sources(
-                included_documents, answer=answer
-            )
+            result["sources"] = build_sources(included_documents, answer=answer)
 
-        logger.success(
-            "Generation complete: {} chars",
-            len(answer),
-        )
+        logger.success("Generation complete: {} chars", len(answer))
 
         return result
 
@@ -297,7 +281,9 @@ def _record_final_context(context: str, included_documents: list) -> None:
 
 def _flag_prompt_injection(question: str, context: str) -> None:
     """Tandai request jika pertanyaan atau konteks memuat pola prompt injection."""
-    suspicious = contains_suspicious_instruction(question) or contains_suspicious_instruction(context)
+    suspicious = contains_suspicious_instruction(question) or contains_suspicious_instruction(
+        context
+    )
     if suspicious:
         set_field(prompt_injection_detected=True)
         logger.warning("Potential prompt injection pattern detected")
@@ -319,19 +305,13 @@ def _invoke_llm(messages: list, question: str) -> tuple[Any, str]:
     return response, answer
 
 
-def generate_answer(
-    question: str,
-    context: str,
-) -> str:
+def generate_answer(question: str, context: str) -> str:
     """
     Generate a single-turn answer.
     Kept for backward compatibility with existing callers.
     """
     result = get_rag_generator().generate(
-        question=question,
-        context_documents=context,
-        conversation_history=[],
-        return_sources=False,
+        question=question, context_documents=context, conversation_history=[], return_sources=False
     )
 
     return result["answer"]
@@ -354,10 +334,8 @@ def estimate_prompt_tokens(
     resolved_question = resolved_question or question
     return {
         "system": count_tokens(_system_prompt(ta_guide_unselected)),
-        "history": sum(
-            count_tokens(str(message.get("content", "")))
-            for message in history
-        ) + count_tokens(conversation_summary),
+        "history": sum(count_tokens(str(message.get("content", ""))) for message in history)
+        + count_tokens(conversation_summary),
         "context": count_tokens(context),
         "query": count_tokens(question) + count_tokens(resolved_question),
     }
@@ -386,9 +364,7 @@ def build_messages(
             messages.append(AIMessage(content=content))
 
     # Isi templat USER_PROMPT; ringkasan kosong ditulis "-".
-    human_prompt = ChatPromptTemplate.from_template(
-        USER_PROMPT
-    ).format(
+    human_prompt = ChatPromptTemplate.from_template(USER_PROMPT).format(
         conversation_summary=conversation_summary or "-",
         context=context,
         question=question,
@@ -420,41 +396,19 @@ def postprocess_answer(answer: str) -> str:
 
 
 def record_llm_usage(
-    response: Any,
-    estimated_tokens: dict[str, int],
-    answer: str,
+    response: Any, estimated_tokens: dict[str, int], answer: str
 ) -> dict[str, Any]:
     """Calculate cost and write LLM usage metrics."""
-    input_tokens, output_tokens = resolve_usage(
-        response,
-        estimated_tokens,
-        answer,
-    )
+    input_tokens, output_tokens = resolve_usage(response, estimated_tokens, answer)
 
-    cost = calculate_llm_cost(
-        settings.llm_model,
-        input_tokens,
-        output_tokens,
-    )
+    cost = calculate_llm_cost(settings.llm_model, input_tokens, output_tokens)
 
-    set_field(
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        llm_cost_usd=cost,
-    )
+    set_field(input_tokens=input_tokens, output_tokens=output_tokens, llm_cost_usd=cost)
 
-    return {
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "cost_usd": cost,
-    }
+    return {"input_tokens": input_tokens, "output_tokens": output_tokens, "cost_usd": cost}
 
 
-def resolve_usage(
-    response: Any,
-    estimated_tokens: dict[str, int],
-    answer: str,
-) -> tuple[int, int]:
+def resolve_usage(response: Any, estimated_tokens: dict[str, int], answer: str) -> tuple[int, int]:
     """
     Prefer actual provider usage metadata.
     Fall back to local token estimation if unavailable.
@@ -462,15 +416,9 @@ def resolve_usage(
     usage = getattr(response, "usage_metadata", None)
 
     if usage:
-        return (
-            usage.get("input_tokens", 0),
-            usage.get("output_tokens", 0),
-        )
+        return (usage.get("input_tokens", 0), usage.get("output_tokens", 0))
 
-    logger.warning(
-        "response.usage_metadata tidak tersedia; "
-        "menggunakan estimasi tiktoken."
-    )
+    logger.warning("response.usage_metadata tidak tersedia; " "menggunakan estimasi tiktoken.")
 
     input_tokens = sum(estimated_tokens.values())
     output_tokens = count_tokens(answer)
@@ -496,7 +444,7 @@ def build_sources(
         references = list(_NAMED_GUIDE.finditer(plain_answer))
         # Jika jawaban tidak mengutip panduan mana pun (mis. sapaan atau penolakan), tidak ada kartu sumber.
         if not any(
-            _CITATION_PREFIX.search(plain_answer[:reference.start()])
+            _CITATION_PREFIX.search(plain_answer[: reference.start()])
             or _CITATION_VERB.match(plain_answer, reference.end())
             for reference in references
         ):
@@ -532,26 +480,16 @@ def build_sources(
                 "relevance_score": metadata.get(
                     "cross_encoder_score", metadata.get("best_child_score")
                 ),
-                "score_source": metadata.get(
-                    "score_source", "cross_encoder"
-                ),
-                "chunk_preview": (
-                    f"{content[:200]}..."
-                    if content
-                    else ""
-                ),
-                "matched_children": metadata.get(
-                    "matched_children", []
-                ),
+                "score_source": metadata.get("score_source", "cross_encoder"),
+                "chunk_preview": (f"{content[:200]}..." if content else ""),
+                "matched_children": metadata.get("matched_children", []),
             }
         )
 
     return sources
 
 
-def format_context(
-    documents: list[Document] | list[dict[str, Any]] | str,
-) -> str:
+def format_context(documents: list[Document] | list[dict[str, Any]] | str) -> str:
     """Return the bounded document context sent to the model."""
     return _prepare_context(documents)[0]
 
@@ -590,28 +528,23 @@ def _prepare_context(
             formatted_documents.append(block)
             included_documents.append(document)
 
-        context_is_full = count_tokens(
-            _CONTEXT_PREFIX + "\n\n".join(formatted_documents) + _CONTEXT_SUFFIX
-        ) >= settings.MAX_CONTEXT_TOKENS
+        context_is_full = (
+            count_tokens(_CONTEXT_PREFIX + "\n\n".join(formatted_documents) + _CONTEXT_SUFFIX)
+            >= settings.MAX_CONTEXT_TOKENS
+        )
         if not block or context_is_full:
             break
 
     return _CONTEXT_PREFIX + "\n\n".join(formatted_documents) + _CONTEXT_SUFFIX, included_documents
 
 
-def _extract_document(
-    document: Document | dict[str, Any] | Any,
-) -> tuple[str, dict[str, Any]]:
+def _extract_document(document: Document | dict[str, Any] | Any) -> tuple[str, dict[str, Any]]:
     """Extract content and metadata from supported document types."""
     if isinstance(document, Document):
         return document.page_content, document.metadata or {}
 
     if isinstance(document, dict):
-        content = (
-            document.get("content")
-            or document.get("page_content")
-            or ""
-        )
+        content = document.get("content") or document.get("page_content") or ""
         return content, document
 
     return str(document), {}

@@ -19,12 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from config.settings import get_settings
-from scripts.database.rebuild_lossless_pi_kkp_chunks import (
-    KKP_SPEC,
-    PI_SPEC,
-    _load_json,
-    rebuild,
-)
+from scripts.database.rebuild_lossless_pi_kkp_chunks import KKP_SPEC, PI_SPEC, _load_json, rebuild
 
 
 CHUNKING_VERSION = "lossless-v2-20260920"
@@ -41,10 +36,7 @@ def _load_payload() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             raise ValueError(f"{spec.name}: parent export is not reproducible")
         if rebuilt_children != _load_json(spec.child_path):
             raise ValueError(f"{spec.name}: child export is not reproducible")
-        parents.extend(
-            {**parent, "domain": spec.name}
-            for parent in rebuilt_parents
-        )
+        parents.extend({**parent, "domain": spec.name} for parent in rebuilt_parents)
         children.extend(rebuilt_children)
     return parents, children
 
@@ -59,10 +51,7 @@ def _content_checksum(rows: list[dict[str, Any]]) -> str:
     return digest.hexdigest()
 
 
-def _create_embeddings(
-    children: list[dict[str, Any]],
-    batch_size: int,
-) -> dict[str, list[float]]:
+def _create_embeddings(children: list[dict[str, Any]], batch_size: int) -> dict[str, list[float]]:
     from langchain_openai import OpenAIEmbeddings
 
     from src.monitoring.openai_client import build_instrumented_http_client
@@ -80,9 +69,7 @@ def _create_embeddings(
         vectors = embedder.embed_documents([child["content"] for child in batch])
         for child, vector in zip(batch, vectors):
             if len(vector) != EMBEDDING_DIMENSIONS:
-                raise ValueError(
-                    f"Embedding {child['id']} has {len(vector)} dimensions"
-                )
+                raise ValueError(f"Embedding {child['id']} has {len(vector)} dimensions")
             embeddings[str(child["id"])] = vector
         print(f"Embedded {min(start + len(batch), len(children))}/{len(children)} children")
     return embeddings
@@ -98,9 +85,7 @@ def _database_preflight(client: Any, parents: list[dict], children: list[dict]) 
         or []
     )
     if not migration_rows:
-        raise ValueError(
-            f"Database migration {MIGRATION_VERSION} has not been applied"
-        )
+        raise ValueError(f"Database migration {MIGRATION_VERSION} has not been applied")
 
     expected_parent_ids = {str(parent["parent_id"]) for parent in parents}
     expected_child_ids = {str(child["id"]) for child in children}
@@ -135,14 +120,11 @@ def _database_preflight(client: Any, parents: list[dict], children: list[dict]) 
             f"extra={sorted(actual_child_ids - expected_child_ids)}"
         )
     unfinished = sorted(
-        str(row["id"])
-        for row in db_children
-        if row.get("embedding_status") != "success"
+        str(row["id"]) for row in db_children if row.get("embedding_status") != "success"
     )
     if unfinished:
         raise ValueError(
-            "Resolve unfinished chunk edits or embeddings before publishing: "
-            f"{unfinished}"
+            "Resolve unfinished chunk edits or embeddings before publishing: " f"{unfinished}"
         )
 
 
@@ -163,24 +145,22 @@ def _publish(
         for child_id in parent["child_ids"]:
             child = dict(children_by_id[str(child_id)])
             child["sequence_no"] = len(child_payloads) + 1
-            child["embedding"] = json.dumps(
-                embeddings[str(child_id)],
-                separators=(",", ":"),
-            )
+            child["embedding"] = json.dumps(embeddings[str(child_id)], separators=(",", ":"))
             child_payloads.append(child)
 
-        result = client.rpc(
-            "replace_knowledge_parent_chunks",
-            {
-                "p_parent": parent_payload,
-                "p_children": child_payloads,
-                "p_chunking_version": CHUNKING_VERSION,
-            },
-        ).execute().data
-        print(
-            f"Published {parent_index}/{len(parents)}: "
-            f"{parent['parent_id']} ({result})"
+        result = (
+            client.rpc(
+                "replace_knowledge_parent_chunks",
+                {
+                    "p_parent": parent_payload,
+                    "p_children": child_payloads,
+                    "p_chunking_version": CHUNKING_VERSION,
+                },
+            )
+            .execute()
+            .data
         )
+        print(f"Published {parent_index}/{len(parents)}: " f"{parent['parent_id']} ({result})")
 
 
 def _verify_database(client: Any, parents: list[dict], children: list[dict]) -> dict:
@@ -196,9 +176,7 @@ def _verify_database(client: Any, parents: list[dict], children: list[dict]) -> 
     )
     db_children = (
         client.table("child_documents")
-        .select(
-            "id,content,section,metadata,embedding_status,chunking_version,embedding"
-        )
+        .select("id,content,section,metadata,embedding_status,chunking_version,embedding")
         .in_("domain", ["PI", "KKP"])
         .execute()
         .data

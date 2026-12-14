@@ -104,16 +104,12 @@ def run_retrieval(
         return RetrievalResult(parent_documents=[], is_empty=True)
 
     # Tahap 4: saring domain lalu batasi jumlah kandidat
-    candidate_parents = _filter_candidate_domains(
-        parent_results, rerank_query,
-    )[: settings.max_parent_for_rerank]
+    candidate_parents = _filter_candidate_domains(parent_results, rerank_query)[
+        : settings.max_parent_for_rerank
+    ]
     # Simpan daftar kandidat parent ke catatan monitoring (untuk diagnosis jawaban).
     set_field(parent_candidates=_serialize_parent_candidates(parent_results))
-    logger.debug(
-        "Parent candidates: {} → {}",
-        len(parent_results),
-        len(candidate_parents),
-    )
+    logger.debug("Parent candidates: {} → {}", len(parent_results), len(candidate_parents))
 
     timings = {
         "pipeline_start": pipeline_start,
@@ -205,15 +201,10 @@ def _run_hybrid_searches(parsed_queries: list) -> tuple[list["HybridSearchResult
     # Jalankan hybrid search untuk tiap kueri; catat kueri mana yang menemukan tiap child (untuk diagnosis).
     for parsed in parsed_queries:
         try:
-            batch = searcher.search(
-                query=parsed.semantic_query,
-                filters=parsed.filters,
-            )
+            batch = searcher.search(query=parsed.semantic_query, filters=parsed.filters)
             search_batches.append(batch)
             for candidate in batch:
-                matched_queries.setdefault(candidate.child_id, set()).add(
-                    parsed.semantic_query
-                )
+                matched_queries.setdefault(candidate.child_id, set()).add(parsed.semantic_query)
         except Exception as exc:
             logger.error(
                 "Error in HybridSearcher.search for '{}': {}",
@@ -229,9 +220,7 @@ def _run_hybrid_searches(parsed_queries: list) -> tuple[list["HybridSearchResult
         ) from search_errors[-1]
 
     # Gabungkan hasil beberapa kueri dengan RRF, lalu buang child yang isinya kembar.
-    search_results = _deduplicate_equivalent_child_content(
-        _merge_search_results(search_batches)
-    )
+    search_results = _deduplicate_equivalent_child_content(_merge_search_results(search_batches))
     set_field(
         num_docs_retrieved=len(search_results),
         search_candidates=_serialize_search_candidates(
@@ -241,7 +230,9 @@ def _run_hybrid_searches(parsed_queries: list) -> tuple[list["HybridSearchResult
     return search_results, time.time() - started_at
 
 
-def _assemble_parent_documents(search_results: list["HybridSearchResult"]) -> tuple[list[dict], float]:
+def _assemble_parent_documents(
+    search_results: list["HybridSearchResult"],
+) -> tuple[list[dict], float]:
     """Tahap 3 (parent assembly): ambil parent chunk dari child yang ditemukan."""
     from src.services.ai_services import _get_parent_child_fetcher
 
@@ -261,12 +252,12 @@ def _assemble_parent_documents(search_results: list["HybridSearchResult"]) -> tu
     return parent_results, fetch_time
 
 
-def _finish_without_reranking(candidate_parents: list[dict], settings, timings: dict) -> RetrievalResult:
+def _finish_without_reranking(
+    candidate_parents: list[dict], settings, timings: dict
+) -> RetrievalResult:
     """Tahap 5a: lewati reranker, ambil `rerank_top_n` teratas dari urutan hybrid."""
     final_results = _skip_reranking(
-        candidate_parents,
-        settings.rerank_top_n,
-        disabled=not settings.reranker_enabled,
+        candidate_parents, settings.rerank_top_n, disabled=not settings.reranker_enabled
     )
     reason = "Reranker Disabled" if not settings.reranker_enabled else "Reranking Skipped"
 
@@ -277,20 +268,14 @@ def _finish_without_reranking(candidate_parents: list[dict], settings, timings: 
         final_results=final_results,
         reason=reason,
     )
-    _record_final_retrieval_metrics(
-        final_results,
-        all_scored_candidates=candidate_parents,
-    )
+    _record_final_retrieval_metrics(final_results, all_scored_candidates=candidate_parents)
     set_field(reranked_candidates=_serialize_parent_candidates(final_results))
 
     return RetrievalResult(parent_documents=final_results, is_empty=not final_results)
 
 
 def _finish_with_reranking(
-    candidate_parents: list[dict],
-    rerank_query: str,
-    settings,
-    timings: dict,
+    candidate_parents: list[dict], rerank_query: str, settings, timings: dict
 ) -> RetrievalResult:
     """Tahap 5b: nilai ulang kandidat dengan cross-encoder lalu pilih yang terbaik.
 
@@ -320,8 +305,7 @@ def _finish_with_reranking(
         top_score=top_score,
     )
     _record_final_retrieval_metrics(
-        final_results,
-        all_scored_candidates=(reranked if reranked else candidate_parents),
+        final_results, all_scored_candidates=(reranked if reranked else candidate_parents)
     )
     set_field(
         reranked_candidates=_serialize_parent_candidates(
@@ -350,11 +334,11 @@ def _score_with_cross_encoder(candidate_parents: list[dict], rerank_query: str) 
     return reranked
 
 
-def _fallback_to_hybrid_order(candidate_parents: list[dict], settings) -> tuple[list[dict], str, float]:
+def _fallback_to_hybrid_order(
+    candidate_parents: list[dict], settings
+) -> tuple[list[dict], str, float]:
     """Dipakai jika reranker error: ambil top-N dari urutan hybrid search."""
-    final_results = [
-        dict(document) for document in candidate_parents[: settings.rerank_top_n]
-    ]
+    final_results = [dict(document) for document in candidate_parents[: settings.rerank_top_n]]
     for document in final_results:
         document["cross_encoder_score"] = document.get("best_child_score", 0.0)
         document["score_source"] = "hybrid_fallback"
@@ -390,15 +374,12 @@ def _filter_candidate_domains(parents: list[dict], query: str) -> list[dict]:
     # Pertahankan parent yang domainnya cocok atau tidak punya metadata domain;
     # jika semuanya terbuang, kembalikan daftar awal agar jawaban tetap punya bahan.
     matching = [
-        parent for parent in parents
-        if not parent.get("domain") or parent["domain"] in wanted
+        parent for parent in parents if not parent.get("domain") or parent["domain"] in wanted
     ]
     return matching or parents
 
 
-def _select_reranked_documents(
-    reranked: list[dict], settings
-) -> tuple[list[dict], str, float]:
+def _select_reranked_documents(reranked: list[dict], settings) -> tuple[list[dict], str, float]:
     """Apply existing evidence gates and annotate every scored candidate."""
     if not reranked:
         return [], "No documents reranked", 0.0
@@ -406,8 +387,7 @@ def _select_reranked_documents(
     # Gerbang bukti: jika skor teratas di bawah batas minimum, tidak ada dokumen yang dipakai.
     top_score = float(reranked[0].get("cross_encoder_score", 0.0))
     minimum_triggered = (
-        settings.rerank_min_top_score is not None
-        and top_score < settings.rerank_min_top_score
+        settings.rerank_min_top_score is not None and top_score < settings.rerank_min_top_score
     )
     # Dokumen lain hanya diterima jika skornya tidak terpaut lebih dari rerank_relative_gap dari skor teratas.
     minimum_score = top_score - settings.rerank_relative_gap
@@ -431,15 +411,12 @@ def _select_reranked_documents(
             document["selection_reason"] = "relative_gap"
         elif rank > settings.rerank_top_n:
             document["selection_reason"] = "outside_top_n"
-    reason = (
-        "Minimum Evidence Triggered" if minimum_triggered else "Adaptive Relative Gap"
-    )
+    reason = "Minimum Evidence Triggered" if minimum_triggered else "Adaptive Relative Gap"
     return final_results, reason, top_score
 
 
 def _serialize_search_candidates(
-    candidates: list[HybridSearchResult],
-    matched_queries: dict[str, set[str]] | None = None,
+    candidates: list[HybridSearchResult], matched_queries: dict[str, set[str]] | None = None
 ) -> list[dict]:
     """Keep identifiers, rank, score, and provenance for evaluator replay."""
     matched_queries = matched_queries or {}
@@ -461,8 +438,7 @@ def _serialize_search_candidates(
 
 
 def _serialize_parent_candidates(
-    candidates: list[dict],
-    accepted_ids: set[str] | None = None,
+    candidates: list[dict], accepted_ids: set[str] | None = None
 ) -> list[dict]:
     """Serialize parent candidates without duplicating full document content."""
     return [
@@ -494,10 +470,7 @@ def _serialize_parent_candidates(
     ]
 
 
-def _record_detected_domains(
-    parsed_queries: list[object],
-    detect_panduan_type,
-) -> None:
+def _record_detected_domains(parsed_queries: list[object], detect_panduan_type) -> None:
     """Record one domain, MULTI_DOMAIN, or UNKNOWN for planned queries."""
     domains = {
         detect_panduan_type({"source": source})
@@ -514,8 +487,7 @@ def _record_detected_domains(
 
 
 def _normalize_search_queries(
-    primary_query: str,
-    search_queries: tuple[str, ...] | list[str] | None,
+    primary_query: str, search_queries: tuple[str, ...] | list[str] | None
 ) -> tuple[str, ...]:
     """Deduplicate planned queries while preserving their order."""
     # Jika rencana tidak membawa search_queries, pakai kueri utama saja.
@@ -561,9 +533,7 @@ def _merge_search_results(
             if existing is None:
                 first_seen.append(child_id)
             if existing is None or getattr(result, "hybrid_score", 0.0) > getattr(
-                existing,
-                "hybrid_score",
-                0.0,
+                existing, "hybrid_score", 0.0
             ):
                 best_by_child[child_id] = result
 
@@ -593,8 +563,7 @@ def _deduplicate_single_search(
         existing = best_by_child.get(child_id)
         if child_id and (
             existing is None
-            or getattr(result, "hybrid_score", 0.0)
-            > getattr(existing, "hybrid_score", 0.0)
+            or getattr(result, "hybrid_score", 0.0) > getattr(existing, "hybrid_score", 0.0)
         ):
             best_by_child[child_id] = result
     return sorted(
@@ -632,25 +601,16 @@ def _deduplicate_equivalent_child_content(
         unique.append(result)
 
     if duplicate_count:
-        logger.debug(
-            "Collapsed {} exact duplicate child candidate(s)",
-            duplicate_count,
-        )
+        logger.debug("Collapsed {} exact duplicate child candidate(s)", duplicate_count)
     return unique
 
 
 def _skip_reranking(
-    candidate_parents: list[dict],
-    top_n: int,
-    *,
-    disabled: bool = False,
+    candidate_parents: list[dict], top_n: int, *, disabled: bool = False
 ) -> list[dict]:
     """Keep hybrid parent order when cross-encoder scoring is not used."""
 
-    logger.info(
-        "Skipping reranking: {} candidates",
-        len(candidate_parents),
-    )
+    logger.info("Skipping reranking: {} candidates", len(candidate_parents))
 
     # Ambil top_n teratas dari urutan hybrid; dict disalin agar data asal tidak berubah.
     final_results = [dict(document) for document in candidate_parents[:top_n]]
@@ -719,15 +679,11 @@ def _log_pipeline_summary(
 def _record_empty_retrieval_metrics() -> None:
     """Record metrics for an empty retrieval."""
 
-    _record_final_retrieval_metrics(
-        [],
-        all_scored_candidates=[],
-    )
+    _record_final_retrieval_metrics([], all_scored_candidates=[])
 
 
 def _record_final_retrieval_metrics(
-    final_results: list[dict],
-    all_scored_candidates: list[dict] | None = None,
+    final_results: list[dict], all_scored_candidates: list[dict] | None = None
 ) -> None:
     """
     Record final retrieval metrics.
@@ -738,17 +694,9 @@ def _record_final_retrieval_metrics(
         - empty retrieval
     """
 
-    accepted_ids = {
-        document.get(
-            "parent_id",
-            "",
-        )
-        for document in final_results
-    }
+    accepted_ids = {document.get("parent_id", "") for document in final_results}
 
-    candidates = (
-        all_scored_candidates if all_scored_candidates is not None else final_results
-    )
+    candidates = all_scored_candidates if all_scored_candidates is not None else final_results
 
     # Tidak ada dokumen: tandai is_no_relevant_doc agar terlihat di monitoring.
     if not final_results:
@@ -756,10 +704,7 @@ def _record_final_retrieval_metrics(
             is_no_relevant_doc=True,
             num_docs_after_rerank=0,
             retrieved_parent_ids=[],
-            retrieval_detail=_build_retrieval_detail(
-                candidates,
-                accepted_ids,
-            ),
+            retrieval_detail=_build_retrieval_detail(candidates, accepted_ids),
         )
         return
 
@@ -775,64 +720,26 @@ def _record_final_retrieval_metrics(
         num_docs_after_rerank=len(final_results),
         top_cross_encoder_score=(max(scores) if scores else None),
         avg_cross_encoder_score=(sum(scores) / len(scores) if scores else None),
-        retrieved_parent_ids=[
-            document.get(
-                "parent_id",
-                "",
-            )
-            for document in final_results
-        ],
-        retrieval_detail=_build_retrieval_detail(
-            candidates,
-            accepted_ids,
-        ),
+        retrieved_parent_ids=[document.get("parent_id", "") for document in final_results],
+        retrieval_detail=_build_retrieval_detail(candidates, accepted_ids),
     )
 
 
-def _build_retrieval_detail(
-    candidates: list[dict],
-    accepted_ids: set[str],
-) -> list[dict]:
+def _build_retrieval_detail(candidates: list[dict], accepted_ids: set[str]) -> list[dict]:
     """Build compact retrieval details for JSONB metrics."""
 
     return [
         {
-            "parent_id": candidate.get(
-                "parent_id",
-                "",
-            ),
+            "parent_id": candidate.get("parent_id", ""),
             "title": (candidate.get("title") or candidate.get("section") or ""),
             "score": round(
-                float(
-                    candidate.get(
-                        "cross_encoder_score",
-                        candidate.get(
-                            "best_child_score",
-                            0.0,
-                        ),
-                    )
-                ),
+                float(candidate.get("cross_encoder_score", candidate.get("best_child_score", 0.0))),
                 4,
             ),
-            "score_source": candidate.get(
-                "score_source",
-                "cross_encoder",
-            ),
-            "rerank_method": candidate.get(
-                "rerank_method",
-                "cross_encoder",
-            ),
-            "search_score_source": candidate.get(
-                "search_score_source",
-                "rrf",
-            ),
-            "accepted": (
-                candidate.get(
-                    "parent_id",
-                    "",
-                )
-                in accepted_ids
-            ),
+            "score_source": candidate.get("score_source", "cross_encoder"),
+            "rerank_method": candidate.get("rerank_method", "cross_encoder"),
+            "search_score_source": candidate.get("search_score_source", "rrf"),
+            "accepted": (candidate.get("parent_id", "") in accepted_ids),
         }
         for candidate in candidates
     ]

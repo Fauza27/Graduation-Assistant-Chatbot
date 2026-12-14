@@ -66,11 +66,7 @@ class SessionAccessError(ChatError):
 
     error_source = "security_idor"
 
-    def __init__(
-        self,
-        session_owner_id: str | None,
-        requested_owner_id: str | None,
-    ) -> None:
+    def __init__(self, session_owner_id: str | None, requested_owner_id: str | None) -> None:
         self.session_owner_id = session_owner_id
         self.requested_owner_id = requested_owner_id
         super().__init__(

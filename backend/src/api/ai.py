@@ -74,9 +74,15 @@ class ChatResponse(BaseModel):
     sources: list[dict] = Field(default_factory=list)
 
     # Legacy fields dari sistem intent-first terdahulu (dipertahankan untuk backward compatibility)
-    intent: str | None = Field(default=None, description="Legacy field: bernilai None pada arsitektur Retrieval-First")
-    confidence: float | None = Field(default=None, description="Legacy field: bernilai None pada arsitektur Retrieval-First")
-    reasoning: str | None = Field(default=None, description="Legacy field: bernilai None pada arsitektur Retrieval-First")
+    intent: str | None = Field(
+        default=None, description="Legacy field: bernilai None pada arsitektur Retrieval-First"
+    )
+    confidence: float | None = Field(
+        default=None, description="Legacy field: bernilai None pada arsitektur Retrieval-First"
+    )
+    reasoning: str | None = Field(
+        default=None, description="Legacy field: bernilai None pada arsitektur Retrieval-First"
+    )
 
     error: str | None = None
 
@@ -91,7 +97,8 @@ def sanitize_input(text: str, max_length: int = 1000) -> str:
         return ""
 
     cleaned_chars = [
-        ch for ch in text
+        ch
+        for ch in text
         if (32 <= ord(ch) <= 126 or ch in "\t\n\r")
         or unicodedata.category(ch) not in _DISALLOWED_UNICODE_CATEGORIES
     ]
@@ -152,8 +159,7 @@ async def chat_endpoint(body: ChatRequest, request: Request):
     except RequestDeadlineExceeded as exc:
         _record_endpoint_error(collector, exc, default_status_code=504)
         raise HTTPException(
-            status_code=504,
-            detail="Pemrosesan melewati batas waktu. Silakan coba lagi.",
+            status_code=504, detail="Pemrosesan melewati batas waktu. Silakan coba lagi."
         ) from exc
     except (RetrievalError, OpenAIServiceError, SupabaseServiceError) as exc:
         _record_endpoint_error(collector, exc, default_status_code=503)
@@ -169,8 +175,7 @@ async def chat_endpoint(body: ChatRequest, request: Request):
         logger.error(f"Endpoint /chat error: {e}")
         _record_endpoint_error(collector, e, default_status_code=500)
         raise HTTPException(
-            status_code=500,
-            detail="Terjadi kesalahan internal. Silakan coba lagi nanti."
+            status_code=500, detail="Terjadi kesalahan internal. Silakan coba lagi nanti."
         )
     finally:
         clear_current()
@@ -195,8 +200,7 @@ def _identify_user(body: ChatRequest, request: Request) -> tuple[str, str]:
     """
     if body.channel == "telegram":
         raise HTTPException(
-            status_code=403,
-            detail="Akses chat Telegram murni diproses melalui Webhook internal."
+            status_code=403, detail="Akses chat Telegram murni diproses melalui Webhook internal."
         )
     if body.channel == "website":
         return _authenticate_website_user(request)
@@ -213,10 +217,10 @@ def _authenticate_website_user(request: Request) -> tuple[str, str]:
     if not auth_header or not auth_header.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Token Authorization (Bearer) diperlukan")
 
-    token = auth_header[len("Bearer "):].strip()
+    token = auth_header[len("Bearer ") :].strip()
     if not token:
         raise HTTPException(status_code=401, detail="Empty token")
-        
+
     payload = verify_access_token(token)
 
     # Consistent role validation
@@ -224,13 +228,14 @@ def _authenticate_website_user(request: Request) -> tuple[str, str]:
     if actual_role != "mahasiswa":
         logger.warning("[chat] Ditolak: role token bukan mahasiswa ({})", actual_role)
         raise HTTPException(
-            status_code=403,
-            detail="Role mahasiswa diperlukan untuk mengakses AI Chatbot",
+            status_code=403, detail="Role mahasiswa diperlukan untuk mengakses AI Chatbot"
         )
 
     mahasiswa_id = payload.get("sub")
     if not mahasiswa_id:
-        raise HTTPException(status_code=401, detail="Token tidak valid: sub (mahasiswa_id) tidak ditemukan")
+        raise HTTPException(
+            status_code=401, detail="Token tidak valid: sub (mahasiswa_id) tidak ditemukan"
+        )
 
     username = payload.get("username", "Mahasiswa")
     return str(mahasiswa_id), username
@@ -242,6 +247,7 @@ async def _run_chat_with_deadline(body: ChatRequest, mahasiswa_id: str, username
     Kuota dicek DI DALAM pekerjaan ini, supaya request yang ditolak karena
     server penuh tidak ikut mengurangi kuota harian.
     """
+
     def process_chat():
         if mahasiswa_id:
             _enforce_daily_quota(body, mahasiswa_id)
@@ -253,38 +259,28 @@ async def _run_chat_with_deadline(body: ChatRequest, mahasiswa_id: str, username
             mahasiswa_id=mahasiswa_id,
         )
 
-    with trace_span(
-        "chat.process",
-        session_id=body.session_id,
-        channel=body.channel,
-    ):
+    with trace_span("chat.process", session_id=body.session_id, channel=body.channel):
         return await run_with_deadline(process_chat)
 
 
 def _enforce_daily_quota(body: ChatRequest, mahasiswa_id: str) -> None:
     """Tolak request (429) jika mahasiswa sudah melampaui kuota harian."""
     quota_allowed = check_and_update_quota(
-        user_id=mahasiswa_id,
-        daily_limit=settings.RATE_LIMIT_REQUESTS,
-        allow_on_failure=False,
+        user_id=mahasiswa_id, daily_limit=settings.RATE_LIMIT_REQUESTS, allow_on_failure=False
     )
 
     if not quota_allowed:
         persist_quota_rejection(
-            session_id=body.session_id,
-            channel=body.channel,
-            mahasiswa_id=mahasiswa_id,
+            session_id=body.session_id, channel=body.channel, mahasiswa_id=mahasiswa_id
         )
         raise HTTPException(
             status_code=429,
-            detail=f"Anda telah mencapai batas kuota harian. Maksimal {settings.RATE_LIMIT_REQUESTS} pertanyaan per hari."
+            detail=f"Anda telah mencapai batas kuota harian. Maksimal {settings.RATE_LIMIT_REQUESTS} pertanyaan per hari.",
         )
 
 
 def _build_chat_response(
-    collector: RequestMetricsCollector,
-    body: ChatRequest,
-    result: dict,
+    collector: RequestMetricsCollector, body: ChatRequest, result: dict
 ) -> ChatResponse:
     """Bungkus hasil chat_service menjadi ChatResponse."""
     return ChatResponse(
@@ -301,9 +297,7 @@ def _build_chat_response(
 
 
 def _record_endpoint_error(
-    collector: RequestMetricsCollector,
-    exc: Exception,
-    default_status_code: int = 500,
+    collector: RequestMetricsCollector, exc: Exception, default_status_code: int = 500
 ) -> None:
     """Catat status error ke collector dan simpan metrik jika belum tercatat."""
     if getattr(collector, "_persisted", False):

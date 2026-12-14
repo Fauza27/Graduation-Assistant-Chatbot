@@ -16,9 +16,7 @@ CASES = json.loads(
 
 @pytest.mark.parametrize("case", CASES, ids=[case["question"] for case in CASES])
 def test_historical_supported_evidence_survives_negative_scores(case):
-    settings = SimpleNamespace(
-        rerank_min_top_score=None, rerank_relative_gap=2.5, rerank_top_n=5,
-    )
+    settings = SimpleNamespace(rerank_min_top_score=None, rerank_relative_gap=2.5, rerank_top_n=5)
     candidates = [dict(row) for row in case["candidates"]]
     selected, _, _ = _select_reranked_documents(candidates, settings)
     assert case["expected_parent_id"] in {row["parent_id"] for row in selected}

@@ -65,8 +65,7 @@ EVAL_QUESTIONS_PI = [
     {
         "question": "Berapa lama minimal kegiatan penelitian PI jika dilakukan di perusahaan atau instansi?",
         "ground_truth": (
-            "Kegiatan penelitian PI di perusahaan atau instansi minimal selama "
-            "7 hari kerja."
+            "Kegiatan penelitian PI di perusahaan atau instansi minimal selama " "7 hari kerja."
         ),
     },
     {
@@ -79,7 +78,6 @@ EVAL_QUESTIONS_PI = [
             "dan terstruktur."
         ),
     },
-
     # ── Dosen Pembimbing & Penguji ───────────────────────────────
     {
         "question": "Siapa yang menjadi dosen pembimbing PI?",
@@ -116,7 +114,6 @@ EVAL_QUESTIONS_PI = [
             "mempertimbangkan masa studi mahasiswa dan kebijakan yang berlaku."
         ),
     },
-
     # ── Proses Bimbingan ─────────────────────────────────────────
     {
         "question": "Berapa lama maksimal masa bimbingan PI?",
@@ -148,7 +145,6 @@ EVAL_QUESTIONS_PI = [
             "setelah form usulan PI disetujui."
         ),
     },
-
     # ── Hak Mahasiswa ────────────────────────────────────────────
     {
         "question": "Apa saja hak mahasiswa dalam proses bimbingan PI?",
@@ -160,7 +156,6 @@ EVAL_QUESTIONS_PI = [
             "hasil penilaian yang proporsional atas usaha dan pekerjaannya."
         ),
     },
-
     # ── Prosedur Ujian ───────────────────────────────────────────
     {
         "question": "Apa saja berkas yang harus dilampirkan saat mendaftar ujian PI?",
@@ -177,8 +172,7 @@ EVAL_QUESTIONS_PI = [
     {
         "question": "Paling lambat kapan seminar PI harus dilaksanakan setelah persetujuan dosen pembimbing?",
         "ground_truth": (
-            "Seminar PI dilakukan paling lambat 15 hari setelah persetujuan "
-            "Dosen Pembimbing."
+            "Seminar PI dilakukan paling lambat 15 hari setelah persetujuan " "Dosen Pembimbing."
         ),
     },
     {
@@ -209,7 +203,6 @@ EVAL_QUESTIONS_PI = [
             "rok hitam di bawah lutut, sepatu tertutup hitam, dan jilbab hitam."
         ),
     },
-
     # ── Penilaian & Kelulusan ────────────────────────────────────
     {
         "question": "Apa saja komponen penilaian ujian PI?",
@@ -253,7 +246,6 @@ EVAL_QUESTIONS_PI = [
             "keterangan pengumpulan berkas jilid PI dari perpustakaan ke program studi."
         ),
     },
-
     # ── Format & Tata Tulis ──────────────────────────────────────
     {
         "question": "Berapa minimal halaman laporan PI?",
@@ -262,8 +254,7 @@ EVAL_QUESTIONS_PI = [
     {
         "question": "Apa format margin yang digunakan dalam penulisan PI?",
         "ground_truth": (
-            "Margin: atas 3 cm, bawah 3 cm, kiri 4 cm, kanan 3 cm. "
-            "Naskah rata kiri dan kanan."
+            "Margin: atas 3 cm, bawah 3 cm, kiri 4 cm, kanan 3 cm. " "Naskah rata kiri dan kanan."
         ),
     },
     {
@@ -295,8 +286,7 @@ EVAL_QUESTIONS_PI = [
     {
         "question": "Bagaimana aturan penulisan alinea baru dalam laporan PI?",
         "ground_truth": (
-            "Baris pertama alinea baru menjorok 6 ketukan dari margin kiri "
-            "atau sekitar 1,2 cm."
+            "Baris pertama alinea baru menjorok 6 ketukan dari margin kiri " "atau sekitar 1,2 cm."
         ),
     },
     {
@@ -342,7 +332,6 @@ EVAL_QUESTIONS_PI = [
             "dengan tinta hitam, kecuali lambang dan gambar yang harus berwarna."
         ),
     },
-
     # ── Daftar Pustaka ───────────────────────────────────────────
     {
         "question": "Berapa jumlah minimal referensi daftar pustaka PI?",
@@ -391,7 +380,6 @@ EVAL_QUESTIONS_PI = [
             "digital. Kemendikbud. https://www.kemendikbud.go.id"
         ),
     },
-
     # ── Sistematika Laporan ──────────────────────────────────────
     {
         "question": "Apa saja sistematika penulisan laporan PI?",
@@ -452,7 +440,6 @@ EVAL_QUESTIONS_PI = [
         "question": "Berapa batas maksimal tingkat plagiarisme yang diizinkan untuk PI?",
         "ground_truth": "Maksimal 30% berdasarkan hasil pemeriksaan dari perangkat lunak pendeteksi plagiarisme yang valid.",
     },
-
     # ── Capaian Pembelajaran ─────────────────────────────────────
     {
         "question": "Apa capaian pembelajaran PI untuk Program Studi Sistem Informasi?",
@@ -489,8 +476,7 @@ EVAL_QUESTIONS_KKP = [
     {
         "question": "Berapa lama minimal pelaksanaan KKP?",
         "ground_truth": (
-            "Kuliah Kerja Praktik dilaksanakan minimal 30 hari kerja atau "
-            "1 (satu) bulan."
+            "Kuliah Kerja Praktik dilaksanakan minimal 30 hari kerja atau " "1 (satu) bulan."
         ),
     },
     {
@@ -508,7 +494,6 @@ EVAL_QUESTIONS_KKP = [
             "Teknik Pemrograman, Digital Marketing, dan Entrepreneurship."
         ),
     },
-
     # ── Dosen Pembimbing & Penguji ───────────────────────────────
     {
         "question": "Siapa yang menjadi dosen pembimbing KKP?",
@@ -539,7 +524,6 @@ EVAL_QUESTIONS_KKP = [
             "KKP dinyatakan lengkap."
         ),
     },
-
     # ── Proses Bimbingan ─────────────────────────────────────────
     {
         "question": "Berapa kali minimal pertemuan bimbingan KKP?",
@@ -562,7 +546,6 @@ EVAL_QUESTIONS_KKP = [
             "foto yang memperlihatkan praktikan melakukan setiap jenis kerja."
         ),
     },
-
     # ── Tempat KKP ───────────────────────────────────────────────
     {
         "question": "Apa saja kriteria tempat KKP yang diizinkan?",
@@ -591,7 +574,6 @@ EVAL_QUESTIONS_KKP = [
             "praktik profesional, serta menyediakan pembimbing lapangan."
         ),
     },
-
     # ── Tahapan Pengajuan KKP ────────────────────────────────────
     {
         "question": "Apa langkah pertama yang harus dilakukan mahasiswa dalam tahap awal pengajuan KKP?",
@@ -617,7 +599,6 @@ EVAL_QUESTIONS_KKP = [
             "dapat melaksanakan seminar sendiri."
         ),
     },
-
     # ── Prosedur Ujian ───────────────────────────────────────────
     {
         "question": "Apa saja berkas yang harus dilampirkan saat mendaftar ujian KKP?",
@@ -642,8 +623,7 @@ EVAL_QUESTIONS_KKP = [
     {
         "question": "Paling lambat kapan seminar KKP harus dilaksanakan?",
         "ground_truth": (
-            "Seminar KKP dilakukan paling lambat 15 hari setelah persetujuan "
-            "Dosen Pembimbing."
+            "Seminar KKP dilakukan paling lambat 15 hari setelah persetujuan " "Dosen Pembimbing."
         ),
     },
     {
@@ -664,7 +644,6 @@ EVAL_QUESTIONS_KKP = [
             "Dosen Pembimbing."
         ),
     },
-
     # ── Penilaian & Kelulusan ────────────────────────────────────
     {
         "question": "Bagaimana sistem penilaian KKP dan bobot antara dosen internal dan pembimbing lapangan?",
@@ -704,7 +683,6 @@ EVAL_QUESTIONS_KKP = [
             "rentang skor 0-100."
         ),
     },
-
     # ── Format & Tata Tulis ──────────────────────────────────────
     {
         "question": "Berapa minimal halaman laporan KKP?",
@@ -732,11 +710,9 @@ EVAL_QUESTIONS_KKP = [
     {
         "question": "Apa format margin yang digunakan dalam penulisan laporan KKP?",
         "ground_truth": (
-            "Margin: atas 3 cm, bawah 3 cm, kiri 4 cm, kanan 3 cm. "
-            "Naskah rata kiri dan kanan."
+            "Margin: atas 3 cm, bawah 3 cm, kiri 4 cm, kanan 3 cm. " "Naskah rata kiri dan kanan."
         ),
     },
-
     # ── Sistematika Laporan ──────────────────────────────────────
     {
         "question": "Apa saja sistematika penulisan laporan KKP?",
@@ -791,7 +767,6 @@ EVAL_QUESTIONS_KKP = [
             "yang diperlukan. Lampiran diberi nomor halaman angka di pojok kanan bawah."
         ),
     },
-
     # ── Capaian Pembelajaran ─────────────────────────────────────
     {
         "question": "Apa capaian pembelajaran KKP untuk Program Studi Teknik Informatika?",
@@ -813,7 +788,6 @@ EVAL_QUESTIONS_KKP = [
             "sistem informasi."
         ),
     },
-
     # ── Halaman Sampul & Pengesahan ──────────────────────────────
     {
         "question": "Apa saja elemen yang harus ada pada halaman sampul depan laporan KKP?",
@@ -927,9 +901,7 @@ def _diagnose_metric(metric_name: str, score: float) -> dict:
 
 
 def run_evaluation(
-    pipeline_fn,
-    eval_data: list[dict] | None = None,
-    output_path: str | None = None,
+    pipeline_fn, eval_data: list[dict] | None = None, output_path: str | None = None
 ) -> dict:
     settings = get_settings()
     eval_data = eval_data or EVAL_QUESTIONS_PI
@@ -961,12 +933,11 @@ def run_evaluation(
         contexts_list.append(ctxs)
         ground_truths.append(item["ground_truth"])
 
-        samples.append(SingleTurnSample(
-            user_input=q,
-            response=ans,
-            retrieved_contexts=ctxs,
-            reference=item["ground_truth"],
-        ))
+        samples.append(
+            SingleTurnSample(
+                user_input=q, response=ans, retrieved_contexts=ctxs, reference=item["ground_truth"]
+            )
+        )
 
     # 2. Buat EvaluationDataset (RAGAS v0.4.x)
     eval_dataset = EvaluationDataset(samples=samples)
@@ -977,9 +948,7 @@ def run_evaluation(
     )
     evaluator_embeddings = LangchainEmbeddingsWrapper(
         OpenAIEmbeddings(
-            model=settings.embedding_model,
-            api_key=settings.open_api_key,
-            dimensions=2000,
+            model=settings.embedding_model, api_key=settings.open_api_key, dimensions=2000
         )
     )
 
@@ -1004,7 +973,9 @@ def run_evaluation(
         if hasattr(value, "tolist"):
             value = value.tolist()
         if isinstance(value, (list, tuple)):
-            values = [v for v in value if v is not None and not (isinstance(v, float) and math.isnan(v))]
+            values = [
+                v for v in value if v is not None and not (isinstance(v, float) and math.isnan(v))
+            ]
             return mean(values) if values else 0.0
         val = float(value)
         return 0.0 if math.isnan(val) else val
@@ -1059,12 +1030,14 @@ def run_evaluation(
         for idx in range(len(questions)):
             q_score = per_question_metrics[idx].get(metric)
             if q_score is not None and q_score < threshold:
-                failing_questions.append({
-                    "index": idx + 1,
-                    "question": questions[idx],
-                    "score": round(q_score, 4),
-                    "answer_preview": answers[idx][:150],
-                })
+                failing_questions.append(
+                    {
+                        "index": idx + 1,
+                        "question": questions[idx],
+                        "score": round(q_score, 4),
+                        "answer_preview": answers[idx][:150],
+                    }
+                )
 
         failing_questions.sort(key=lambda x: x["score"])
         diagnosis["failing_questions"] = failing_questions
@@ -1106,9 +1079,7 @@ def run_evaluation(
                 "contexts": c,
                 "metrics": per_question_metrics[i],
             }
-            for i, (q, a, c, gt) in enumerate(
-                zip(questions, answers, contexts_list, ground_truths)
-            )
+            for i, (q, a, c, gt) in enumerate(zip(questions, answers, contexts_list, ground_truths))
         ],
     }
 

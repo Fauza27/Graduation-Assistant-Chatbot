@@ -37,12 +37,20 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
 
-        response.headers["X-Content-Type-Options"] = "nosniff" #Mencegah browser menebak tipe konten secara otomatis.
-        response.headers["X-Frame-Options"] = "DENY" #Melarang halaman aplikasi ditampilkan di dalam frame atau iframe situs lain.
+        response.headers["X-Content-Type-Options"] = (
+            "nosniff"  # Mencegah browser menebak tipe konten secara otomatis.
+        )
+        response.headers["X-Frame-Options"] = (
+            "DENY"  # Melarang halaman aplikasi ditampilkan di dalam frame atau iframe situs lain.
+        )
         # Filter XSS lama di browser sudah dihapus; "0" mematikan sisa perilakunya.
-        response.headers["X-XSS-Protection"] = "0" #Mematikan mekanisme XSS filter lama pada browser.
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin" #Mengatur informasi referer yang dikirim browser ketika pengguna berpindah halaman.
-        
+        response.headers["X-XSS-Protection"] = (
+            "0"  # Mematikan mekanisme XSS filter lama pada browser.
+        )
+        response.headers["Referrer-Policy"] = (
+            "strict-origin-when-cross-origin"  # Mengatur informasi referer yang dikirim browser ketika pengguna berpindah halaman.
+        )
+
         settings = get_settings()
         if settings.ENVIRONMENT == "production":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -66,8 +74,9 @@ def create_app() -> FastAPI:
     _register_routers(app)
 
     from src.monitoring.tracing import configure_telemetry
+
     configure_telemetry(app)
- 
+
     return app
 
 
@@ -76,18 +85,14 @@ async def lifespan(app: FastAPI):
     """Initialize runtime dependencies and clean them up during shutdown."""
     settings = get_settings()
 
-    from src.services.ai_services import (
-        get_session_store_strategy,
-        preload_models,
-    )
+    from src.services.ai_services import get_session_store_strategy, preload_models
 
     get_session_store_strategy()
 
     # Thread untuk pekerjaan AI (asyncio.to_thread) sebanyak MAX_CONCURRENT_REQUESTS.
     asyncio.get_running_loop().set_default_executor(
         ThreadPoolExecutor(
-            max_workers=settings.MAX_CONCURRENT_REQUESTS,
-            thread_name_prefix="ai-request",
+            max_workers=settings.MAX_CONCURRENT_REQUESTS, thread_name_prefix="ai-request"
         )
     )
 
@@ -96,8 +101,7 @@ async def lifespan(app: FastAPI):
     # selagi mahasiswa login; komponen yang di-warm memakai cache bersama.
     logger.info("Scheduling AI model warmup in the background")
     app.state.model_preload_task = asyncio.create_task(
-        asyncio.to_thread(preload_models),
-        name="ai-model-preload",
+        asyncio.to_thread(preload_models), name="ai-model-preload"
     )
 
     await _start_telegram_bot(app, settings)
@@ -152,6 +156,7 @@ def _register_middleware(app: FastAPI) -> None:
     """Daftarkan middleware: security headers, rate limiting, dan CORS."""
     app.add_middleware(SecurityHeadersMiddleware)
     from src.middleware.request_context import RequestContextMiddleware
+
     app.add_middleware(RequestContextMiddleware)
 
     app.add_exception_handler(SessionAccessError, _session_access_error_handler)
@@ -169,17 +174,11 @@ def _register_middleware(app: FastAPI) -> None:
     )
 
 
-async def _session_access_error_handler(
-    request: Request,
-    exc: SessionAccessError,
-) -> JSONResponse:
+async def _session_access_error_handler(request: Request, exc: SessionAccessError) -> JSONResponse:
     """Terjemahkan SessionAccessError ke HTTP 403."""
     logger.warning(str(exc))
     return JSONResponse(
-        status_code=403,
-        content={
-            "detail": "Akses ditolak: Anda tidak memiliki akses ke sesi ini."
-        },
+        status_code=403, content={"detail": "Akses ditolak: Anda tidak memiliki akses ke sesi ini."}
     )
 
 
@@ -216,22 +215,19 @@ async def _telegram_webhook(request: Request):
         raise HTTPException(status_code=403, detail="Invalid secret token")
     if not hasattr(request.app.state, "bot_app"):
         raise HTTPException(status_code=503, detail="Bot not initialized")
- 
+
     data = await request.json()
     bot_app = request.app.state.bot_app
     update = Update.de_json(data=data, bot=bot_app.bot)
     await bot_app.process_update(update)
- 
+
     return JSONResponse(content={"ok": True})
 
 
 async def _root():
     """Endpoint root sederhana untuk info aplikasi."""
     settings = get_settings()
-    info = {
-        "message": f"Welcome to {settings.APP_NAME}",
-        "version": settings.VERSION,
-    }
+    info = {"message": f"Welcome to {settings.APP_NAME}", "version": settings.VERSION}
     if settings.ENVIRONMENT != "production":
         info["docs"] = "/docs"
     return info

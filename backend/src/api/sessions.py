@@ -18,7 +18,7 @@ def get_current_mahasiswa(request: Request) -> TokenPayload:
     if not auth_header or not auth_header.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing or invalid token")
 
-    token = auth_header[len("Bearer "):].strip()
+    token = auth_header[len("Bearer ") :].strip()
     if not token:
         raise HTTPException(status_code=401, detail="Empty token")
 
@@ -30,8 +30,7 @@ def get_current_mahasiswa(request: Request) -> TokenPayload:
     actual_role = payload.get("role")
     if actual_role != "mahasiswa":
         raise HTTPException(
-            status_code=403,
-            detail=f"Forbidden: Mahasiswa role required, got {actual_role}"
+            status_code=403, detail=f"Forbidden: Mahasiswa role required, got {actual_role}"
         )
 
     return payload
@@ -53,23 +52,18 @@ def get_sessions(current_user: TokenPayload = Depends(get_current_mahasiswa)):
 
 @router.get("/{session_id}")
 def get_session_details(
-    session_id: str,
-    current_user: TokenPayload = Depends(get_current_mahasiswa),
+    session_id: str, current_user: TokenPayload = Depends(get_current_mahasiswa)
 ):
     """Get details of a specific conversation session."""
     mahasiswa_id = _mahasiswa_id(current_user)
 
     try:
         session_details = get_session_store_strategy().get_session_details_for_user(
-            session_id=session_id,
-            mahasiswa_id=mahasiswa_id,
+            session_id=session_id, mahasiswa_id=mahasiswa_id
         )
 
         if session_details is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Session not found or forbidden",
-            )
+            raise HTTPException(status_code=404, detail="Session not found or forbidden")
 
         return {"ok": True, **session_details}
 
@@ -77,30 +71,20 @@ def get_session_details(
         raise
     except Exception as exc:
         logger.exception("Error fetching session {}", session_id)
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to fetch session details",
-        ) from exc
+        raise HTTPException(status_code=500, detail="Failed to fetch session details") from exc
 
 
 @router.delete("/{session_id}")
-def delete_session(
-    session_id: str,
-    current_user: TokenPayload = Depends(get_current_mahasiswa),
-):
+def delete_session(session_id: str, current_user: TokenPayload = Depends(get_current_mahasiswa)):
     """Delete a specific conversation session."""
     mahasiswa_id = _mahasiswa_id(current_user)
 
     deleted = get_session_store_strategy().delete_session(
-        session_id=session_id,
-        mahasiswa_id=mahasiswa_id,
+        session_id=session_id, mahasiswa_id=mahasiswa_id
     )
 
     if not deleted:
-        raise HTTPException(
-            status_code=404,
-            detail="Session not found or forbidden",
-        )
+        raise HTTPException(status_code=404, detail="Session not found or forbidden")
 
     return {"ok": True, "message": "Session deleted successfully"}
 

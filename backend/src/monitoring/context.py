@@ -82,17 +82,15 @@ VALID_STAGES = (
 # Context state
 # ---------------------------------------------------------------------------
 
-_current: contextvars.ContextVar[Optional["RequestMetricsCollector"]] = (
-    contextvars.ContextVar(
-        "request_metrics_collector",
-        default=None,
-    )
+_current: contextvars.ContextVar[Optional["RequestMetricsCollector"]] = contextvars.ContextVar(
+    "request_metrics_collector", default=None
 )
 
 
 # ---------------------------------------------------------------------------
 # Collector
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class RequestMetricsCollector:
@@ -155,10 +153,7 @@ class RequestMetricsCollector:
     _stage_ms: dict[str, float] = field(default_factory=dict, repr=False)
     _stage_name: Optional[str] = field(default=None, repr=False)
     _stage_start: Optional[float] = field(default=None, repr=False)
-    _request_start: float = field(
-        default_factory=time.perf_counter,
-        repr=False,
-    )
+    _request_start: float = field(default_factory=time.perf_counter, repr=False)
     _started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc), repr=False)
 
     # ContextVar token untuk restore context sebelumnya.
@@ -175,10 +170,7 @@ class RequestMetricsCollector:
         secara defensif.
         """
         if name not in VALID_STAGES:
-            logger.warning(
-                f"[metrics] Nama stage tidak dikenal, "
-                f"akan tetap dicatat: {name}"
-            )
+            logger.warning(f"[metrics] Nama stage tidak dikenal, " f"akan tetap dicatat: {name}")
 
         if self._stage_name is not None:
             self.end_stage()
@@ -194,8 +186,7 @@ class RequestMetricsCollector:
         elapsed_ms = (time.perf_counter() - self._stage_start) * 1000
 
         self._stage_ms[self._stage_name] = round(
-            self._stage_ms.get(self._stage_name, 0.0) + elapsed_ms,
-            2,
+            self._stage_ms.get(self._stage_name, 0.0) + elapsed_ms, 2
         )
 
         self._stage_name = None
@@ -207,10 +198,7 @@ class RequestMetricsCollector:
 
     def total_ms(self) -> float:
         """Return total elapsed time sejak collector dibuat."""
-        return round(
-            (time.perf_counter() - self._request_start) * 1000,
-            2,
-        )
+        return round((time.perf_counter() - self._request_start) * 1000, 2)
 
     def to_row(self) -> dict[str, Any]:
         """
@@ -231,7 +219,6 @@ class RequestMetricsCollector:
             "error_source": self.error_source,
             "http_status": self.http_status,
             "total_ms": self.total_ms(),
-
             # Retrieval
             "num_docs_retrieved": self.num_docs_retrieved,
             "num_docs_after_rerank": self.num_docs_after_rerank,
@@ -244,7 +231,6 @@ class RequestMetricsCollector:
             "prompt_injection_detected": self.prompt_injection_detected,
             "trace_id": self.trace_id,
             "provider_request_id": self.provider_request_id,
-
             # Token / cost
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
@@ -253,7 +239,6 @@ class RequestMetricsCollector:
             "embedding_cost_usd": self.embedding_cost_usd,
             "openai_retry_count": self.openai_retry_count,
             "cache_hit": self.cache_hit,
-
             # Investigation
             "question": self.question,
             "username": self.username,
@@ -296,6 +281,7 @@ _PUBLIC_FIELD_NAMES = frozenset(
 # ---------------------------------------------------------------------------
 # Context lifecycle
 # ---------------------------------------------------------------------------
+
 
 def new_collector(
     session_id: str | None,
@@ -353,18 +339,18 @@ def clear_current() -> None:
 # Safe instrumentation helpers
 # ---------------------------------------------------------------------------
 
+
 def _safe(fn):
     """
     Pastikan helper instrumentation tidak pernah mengganggu request utama.
     """
+
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any):
         try:
             return fn(*args, **kwargs)
         except Exception:
-            logger.exception(
-                f"[metrics] {fn.__name__} gagal, diabaikan"
-            )
+            logger.exception(f"[metrics] {fn.__name__} gagal, diabaikan")
 
     return wrapper
 
@@ -372,6 +358,7 @@ def _safe(fn):
 # ---------------------------------------------------------------------------
 # Module-level helpers
 # ---------------------------------------------------------------------------
+
 
 @_safe
 def start_stage(name: str) -> None:
@@ -422,6 +409,4 @@ def set_field(**kwargs: Any) -> None:
         if key in _PUBLIC_FIELD_NAMES:
             setattr(collector, key, value)
         else:
-            logger.warning(
-                f"[metrics] set_field: field tidak dikenal: {key}"
-            )
+            logger.warning(f"[metrics] set_field: field tidak dikenal: {key}")
