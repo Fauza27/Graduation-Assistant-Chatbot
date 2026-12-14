@@ -3,13 +3,14 @@
 
 import { useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { Activity, ChevronUp, ClipboardList, Database, LogOut, X } from 'lucide-react';
+import { Activity, BookOpen, ChevronUp, ClipboardList, Database, LogOut, X } from 'lucide-react';
 import BrandMark from '@/components/BrandMark';
 import { adminLogout, getAdminInfo } from '@/lib/adminAuth';
 
 const DASHBOARD = '/admin/dashboard';
 const MENU = [
   { href: DASHBOARD, label: 'Kelola Knowledge Base', icon: Database },
+  { href: `${DASHBOARD}/pedoman`, label: 'Versi Pedoman', icon: BookOpen },
   { href: `${DASHBOARD}/monitoring`, label: 'Monitoring', icon: Activity },
   { href: `${DASHBOARD}/research`, label: 'Penelaahan Pertanyaan', icon: ClipboardList },
 ];
