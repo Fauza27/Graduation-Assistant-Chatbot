@@ -17,7 +17,6 @@ backend/
 │   ├── generation/                 # Prompt, LLM, memory, summary
 │   ├── monitoring/                 # Metrik dan trace
 │   ├── evaluation_agent/           # Investigasi kegagalan dan regression
-│   ├── evaluation/                 # Evaluasi RAGAS
 │   ├── ingestion/                  # Kode ingestion yang dipertahankan
 │   └── bot/                        # Integrasi bot yang dipertahankan
 ├── tests/                          # Suite test aktif
