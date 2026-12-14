@@ -255,17 +255,15 @@ class RAGGenerator:
         if usage:
             input_tokens, output_tokens = usage["input_tokens"], usage["output_tokens"]
         else:
-            logger.warning("Data pemakaian token tidak tersedia; memakai perkiraan tiktoken.")
-            prompt_parts = (
-                _system_prompt(ta_guide_unselected),
-                *(message["content"] for message in history),
+            input_tokens, output_tokens = _estimate_usage(
+                ta_guide_unselected,
+                history,
                 conversation_summary,
                 context,
                 question,
                 resolved_question,
+                answer,
             )
-            input_tokens = sum(count_tokens(part) for part in prompt_parts)
-            output_tokens = count_tokens(answer)
         cost = calculate_llm_cost(settings.llm_model, input_tokens, output_tokens)
         set_field(input_tokens=input_tokens, output_tokens=output_tokens, llm_cost_usd=cost)
 
@@ -325,6 +323,28 @@ def _system_prompt(ta_guide_unselected: bool) -> str:
     if ta_guide_unselected:
         return f"{SYSTEM_PROMPT}\n\n{_TA_GUIDE_UNSELECTED_PROMPT}"
     return SYSTEM_PROMPT
+
+
+def _estimate_usage(
+    ta_guide_unselected: bool,
+    history: list[dict[str, str]],
+    conversation_summary: str,
+    context: str,
+    question: str,
+    resolved_question: str,
+    answer: str,
+) -> tuple[int, int]:
+    """Perkirakan jumlah token masuk/keluar dengan tiktoken saat penyedia tidak mengirim datanya."""
+    logger.warning("Data pemakaian token tidak tersedia; memakai perkiraan tiktoken.")
+    prompt_parts = (
+        _system_prompt(ta_guide_unselected),
+        *(message["content"] for message in history),
+        conversation_summary,
+        context,
+        question,
+        resolved_question,
+    )
+    return sum(count_tokens(part) for part in prompt_parts), count_tokens(answer)
 
 
 def postprocess_answer(answer: str) -> str:

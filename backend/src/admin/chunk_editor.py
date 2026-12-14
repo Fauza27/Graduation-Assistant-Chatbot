@@ -12,8 +12,8 @@ from src.admin.auth import ResourceNotFoundError
 from src.utils.page_sorting import smart_page_sort_key
 
 
-def list_knowledge_tree(supabase: Client) -> dict[str, Any]:
-    """Susun pohon panduan: dokumen, bab (section), parent, lalu child."""
+def _fetch_knowledge_rows(supabase: Client) -> tuple[list[dict], list[dict]]:
+    """Ambil seluruh baris parent dan child untuk pohon panduan."""
     parents = (
         supabase.table("parent_documents")
         .select("parent_id, title, domain, section, updated_at")
@@ -30,7 +30,11 @@ def list_knowledge_tree(supabase: Client) -> dict[str, Any]:
         .execute()
         .data
     )
+    return parents, children
 
+
+def _group_children(children: list[dict]) -> tuple[dict[str, list[dict]], dict[str, str]]:
+    """Kelompokkan child per parent (terurut halaman) dan tentukan berkas sumber tiap parent."""
     children_by_parent: dict[str, list[dict]] = defaultdict(list)
     source_by_parent: dict[str, str] = {}
     for child in children:
@@ -47,7 +51,13 @@ def list_knowledge_tree(supabase: Client) -> dict[str, Any]:
             source_by_parent.setdefault(child["parent_id"], child["source"])
     for siblings in children_by_parent.values():
         siblings.sort(key=_first_page_sort_key)
+    return children_by_parent, source_by_parent
 
+
+def _group_documents(
+    parents: list[dict], children_by_parent: dict[str, list[dict]], source_by_parent: dict[str, str]
+) -> dict[tuple[str, str], dict[str, list[dict]]]:
+    """Susun parent menjadi struktur dokumen -> bab (section) -> daftar parent."""
     # documents[(domain, source)][section] = daftar parent
     documents: dict[tuple[str, str], dict[str, list[dict]]] = {}
     for parent in parents:
@@ -63,6 +73,14 @@ def list_knowledge_tree(supabase: Client) -> dict[str, Any]:
                 "children": own_children,
             }
         )
+    return documents
+
+
+def list_knowledge_tree(supabase: Client) -> dict[str, Any]:
+    """Susun pohon panduan: dokumen, bab (section), parent, lalu child."""
+    parents, children = _fetch_knowledge_rows(supabase)
+    children_by_parent, source_by_parent = _group_children(children)
+    documents = _group_documents(parents, children_by_parent, source_by_parent)
 
     return {
         "summary": {
