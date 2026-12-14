@@ -14,7 +14,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from telegram import Update
 
 from config.settings import get_settings
-from src.api import admin, admin_metrics, admin_research, ai, auth, sessions
+from src.api import admin, admin_metrics, admin_pedoman, admin_research, ai, auth, sessions
 from src.api import health as health_router
 from src.bot.application import create_bot, post_init
 from src.services.session_strategy import SessionAccessError
@@ -183,6 +183,7 @@ def _register_routers(app: FastAPI) -> None:
     app.include_router(admin.router, prefix=API_PREFIX)
     app.include_router(admin_metrics.router, prefix=API_PREFIX)
     app.include_router(admin_research.router, prefix=API_PREFIX)
+    app.include_router(admin_pedoman.router, prefix=API_PREFIX)
     app.include_router(health_router.router)
 
     app.add_api_route(
