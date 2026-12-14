@@ -1,3 +1,4 @@
+// State global dasbor admin (pohon pengetahuan dan chunk terpilih).
 import { create } from 'zustand';
 import { getKnowledgeTree } from './adminApi';
 import type { EmbeddingStatus, KnowledgeTreeResponse } from './adminTypes';

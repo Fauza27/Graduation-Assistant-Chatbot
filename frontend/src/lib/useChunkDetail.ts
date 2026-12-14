@@ -1,3 +1,4 @@
+// Hook: memuat dan menyunting detail satu chunk.
 import { useEffect, useState } from 'react';
 import { getChunkDetail } from './adminApi';
 import type { ChunkDetail } from './adminTypes';

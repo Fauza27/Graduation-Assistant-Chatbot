@@ -1,4 +1,5 @@
 'use client';
+// Komponen: kolom daftar child chunk pada pohon pengetahuan.
 
 import { AlignLeft, Maximize2 } from 'lucide-react';
 import { useAdminStore } from '@/lib/adminStore';

@@ -1,4 +1,5 @@
 'use client';
+// Halaman penyuntingan satu chunk pada dasbor admin.
 
 import { use, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';

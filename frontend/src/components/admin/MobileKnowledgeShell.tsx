@@ -1,4 +1,5 @@
 'use client';
+// Komponen: kerangka pohon pengetahuan untuk layar ponsel.
 
 import { useState } from 'react';
 import type { ReactNode } from 'react';

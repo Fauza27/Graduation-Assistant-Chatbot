@@ -1,3 +1,4 @@
+// Autentikasi mahasiswa di sisi klien: token dan sesi login.
 import { jwtDecode } from 'jwt-decode';
 import { API_BASE_URL } from './apiConfig';
 import { useAppStore } from './store';

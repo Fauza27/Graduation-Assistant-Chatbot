@@ -1,3 +1,4 @@
+// Route handler: periksa status ketersediaan backend untuk klien.
 import { API_BASE_URL } from '../../../lib/apiConfig';
 
 // Cold start Cloud Run bisa mendekati 30 detik.

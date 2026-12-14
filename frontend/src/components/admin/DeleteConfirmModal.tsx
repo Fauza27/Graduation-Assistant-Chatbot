@@ -1,4 +1,5 @@
 'use client';
+// Komponen: dialog konfirmasi penghapusan chunk.
 
 import { useState } from 'react';
 import { Trash2 } from 'lucide-react';

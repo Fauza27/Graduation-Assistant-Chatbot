@@ -1,4 +1,5 @@
 'use client';
+// Hook dan komponen pemberitahuan saat layanan backend bermasalah.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleAlert, LoaderCircle } from 'lucide-react';

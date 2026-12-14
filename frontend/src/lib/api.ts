@@ -1,3 +1,4 @@
+// Panggilan API mahasiswa: chat, sesi, dan profil.
 import { getAuthToken, logout, refreshAuthToken } from './auth';
 import { createAuthorizedFetch } from './authorizedFetch';
 import { fetchBackend } from './backendAvailability';

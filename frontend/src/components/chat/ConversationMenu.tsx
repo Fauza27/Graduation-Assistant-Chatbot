@@ -1,4 +1,5 @@
 'use client';
+// Komponen: menu aksi untuk sebuah percakapan.
 
 import { useEffect, useRef, useState } from 'react';
 import { MoreVertical, Trash2 } from 'lucide-react';

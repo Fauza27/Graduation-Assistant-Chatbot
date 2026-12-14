@@ -1,3 +1,4 @@
+// Autentikasi admin di sisi klien: login, token, dan keluar.
 import { API_BASE_URL } from './apiConfig';
 
 const TOKEN_KEY = 'admin_access_token';

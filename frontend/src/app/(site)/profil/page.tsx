@@ -1,4 +1,5 @@
 'use client';
+// Halaman profil mahasiswa.
 
 import { useEffect, useState } from 'react';
 import Image from 'next/image';

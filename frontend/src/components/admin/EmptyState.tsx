@@ -1,3 +1,4 @@
+// Komponen: tampilan saat data kosong.
 import type { LucideIcon } from 'lucide-react';
 
 export default function EmptyState({ icon: Icon, title, children }: {

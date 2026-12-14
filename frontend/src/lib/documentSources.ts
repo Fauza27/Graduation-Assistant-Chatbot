@@ -1,3 +1,4 @@
+// Daftar dokumen panduan dan pemetaan sitasi ke tautannya.
 import type { CitationSource } from './store';
 
 const STORAGE_BASE_URL = 'https://pobgqxhneruhswxedqpf.supabase.co/storage/v1/object/public/panduan-dokumen/';

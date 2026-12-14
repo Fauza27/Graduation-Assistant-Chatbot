@@ -1,3 +1,4 @@
+// Komponen: kotak pencarian dengan ikon.
 import { Search } from 'lucide-react';
 
 export default function SearchInput({ value, onChange, placeholder }: {

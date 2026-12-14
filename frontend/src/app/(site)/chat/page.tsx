@@ -1,4 +1,5 @@
 'use client';
+// Halaman chat utama mahasiswa.
 
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, FileText, MessageSquarePlus, Send } from 'lucide-react';

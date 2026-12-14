@@ -1,4 +1,5 @@
 'use client';
+// Komponen: formulir penyuntingan satu chunk.
 
 import { useState } from 'react';
 import { RefreshCw, Trash2 } from 'lucide-react';

@@ -1,3 +1,4 @@
+// Komponen: label dan nilai untuk menampilkan satu informasi.
 import type { ReactNode } from 'react';
 
 /** Satu pasang label dan nilai. */

@@ -1,4 +1,5 @@
 'use client';
+// Komponen: satu balasan bot beserta kartu sumber.
 
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';

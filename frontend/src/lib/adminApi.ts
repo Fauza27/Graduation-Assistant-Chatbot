@@ -1,3 +1,4 @@
+// Panggilan API admin: pohon pengetahuan dan penyuntingan chunk.
 import { adminLogout, getAdminToken, refreshAdminToken } from './adminAuth';
 import type { ChunkDetail, ChunkEditStatus, EditLogStatus, EmbeddingStatus, KnowledgeTreeResponse } from './adminTypes';
 import { createAuthorizedFetch } from './authorizedFetch';

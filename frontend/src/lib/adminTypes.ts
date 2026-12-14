@@ -1,3 +1,4 @@
+// Tipe data untuk fitur admin.
 export type EmbeddingStatus = 'pending' | 'stale' | 'success' | 'failed';
 export type EditLogStatus = 'pending' | 'processing' | 'success' | 'failed';
 

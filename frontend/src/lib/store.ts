@@ -1,3 +1,4 @@
+// State global aplikasi mahasiswa (percakapan dan sesi aktif).
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 

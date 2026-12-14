@@ -1,3 +1,4 @@
+// Komponen: ringkasan statistik pengetahuan dalam bentuk kisi.
 import { Box, Clock, FileText, Layers } from 'lucide-react';
 import type { SummaryStats } from '@/lib/adminTypes';
 import { fmtDateTime } from '@/lib/monitoringUtils';

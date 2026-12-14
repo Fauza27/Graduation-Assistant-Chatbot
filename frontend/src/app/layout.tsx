@@ -1,3 +1,4 @@
+// Tata letak akar aplikasi (font, tema, dan penyedia global).
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { GoogleOAuthProvider } from "@react-oauth/google";

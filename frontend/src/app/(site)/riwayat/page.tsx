@@ -1,4 +1,5 @@
 'use client';
+// Halaman riwayat percakapan mahasiswa.
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';

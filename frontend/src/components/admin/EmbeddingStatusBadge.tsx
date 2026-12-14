@@ -1,3 +1,4 @@
+// Komponen: lencana status embedding sebuah chunk.
 import type { EmbeddingStatus } from '@/lib/adminTypes';
 
 const BADGES: Record<EmbeddingStatus, { label: string; className: string }> = {

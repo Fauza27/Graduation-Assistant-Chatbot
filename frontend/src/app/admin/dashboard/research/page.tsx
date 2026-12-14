@@ -1,4 +1,5 @@
 'use client';
+// Halaman penelaahan pertanyaan penelitian pada dasbor admin.
 
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';

@@ -1,4 +1,5 @@
 'use client';
+// Komponen: kolom pohon pengetahuan (dokumen dan parent).
 
 import { useState } from 'react';
 import { Bookmark, ChevronRight, FileStack, FileText } from 'lucide-react';

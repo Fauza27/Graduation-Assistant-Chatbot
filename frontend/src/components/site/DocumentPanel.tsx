@@ -1,4 +1,5 @@
 'use client';
+// Komponen: panel daftar dokumen panduan.
 
 import { ArrowLeft, ChevronRight, ExternalLink, FileText, X } from 'lucide-react';
 import { DOCUMENTS } from '@/lib/documentSources';

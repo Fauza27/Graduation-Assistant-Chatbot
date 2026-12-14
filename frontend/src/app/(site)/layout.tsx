@@ -1,4 +1,5 @@
 'use client';
+// Tata letak area situs mahasiswa (sidebar dan navigasi).
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';

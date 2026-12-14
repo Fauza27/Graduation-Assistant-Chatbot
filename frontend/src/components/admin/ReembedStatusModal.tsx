@@ -1,4 +1,5 @@
 'use client';
+// Komponen: dialog status proses embedding ulang.
 
 import { useEffect, useEffectEvent, useState } from 'react';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';

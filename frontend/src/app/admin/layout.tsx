@@ -1,4 +1,5 @@
 'use client';
+// Tata letak area admin (sidebar dan penjagaan autentikasi).
 
 import './admin.css';
 import { useEffect, useRef, useState } from 'react';

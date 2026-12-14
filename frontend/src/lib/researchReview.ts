@@ -1,3 +1,4 @@
+// Tipe data dan panggilan API untuk penelaahan pertanyaan penelitian.
 import { adminFetch } from './adminApi';
 import type { CitationSource } from './store';
 

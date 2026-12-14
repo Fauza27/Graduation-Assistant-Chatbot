@@ -1,4 +1,5 @@
 'use client';
+// Halaman utama dasbor admin (pengelolaan pengetahuan).
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';

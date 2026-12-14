@@ -1,4 +1,5 @@
 'use client';
+// Komponen: sidebar navigasi dasbor admin.
 
 import { useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';

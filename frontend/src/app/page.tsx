@@ -1,4 +1,5 @@
 'use client';
+// Halaman beranda; mengarahkan ke chat atau login.
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';

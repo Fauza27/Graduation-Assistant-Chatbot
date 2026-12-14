@@ -1,4 +1,5 @@
 'use client';
+// Komponen: bilah atas dan navigasi bawah untuk layar ponsel.
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';

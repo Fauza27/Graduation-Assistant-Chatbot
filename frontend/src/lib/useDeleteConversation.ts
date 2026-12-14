@@ -1,3 +1,4 @@
+// Hook: menghapus satu percakapan beserta konfirmasinya.
 import { deleteSession } from './api';
 import { errorMessage } from './errors';
 import { useAppStore } from './store';

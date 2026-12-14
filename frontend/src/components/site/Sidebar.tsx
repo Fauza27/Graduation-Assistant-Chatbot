@@ -1,4 +1,5 @@
 'use client';
+// Komponen: sidebar navigasi area mahasiswa.
 
 import { useState } from 'react';
 import Link from 'next/link';

@@ -1,4 +1,5 @@
 'use client';
+// Komponen: judul halaman beserta aksinya.
 
 import type { ReactNode } from 'react';
 import { Menu } from 'lucide-react';

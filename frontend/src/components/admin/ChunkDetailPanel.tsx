@@ -1,4 +1,5 @@
 'use client';
+// Komponen: panel detail dan formulir chunk terpilih.
 
 import { useRouter } from 'next/navigation';
 import { Loader2, Maximize2, PanelsTopLeft, X } from 'lucide-react';

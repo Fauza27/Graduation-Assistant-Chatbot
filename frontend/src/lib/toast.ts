@@ -1,3 +1,4 @@
+// Notifikasi toast sederhana.
 const CHECK_ICON = '<svg class="icon-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>';
 
 /** Pesan singkat di bawah layar selama tiga detik; pesan baru menggantikan yang lama. */
