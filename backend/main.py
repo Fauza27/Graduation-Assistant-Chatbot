@@ -50,10 +50,6 @@ def main() -> None:
 
     if args.ingest:
         run_ingest(args.dataset)
-    elif args.evaluate:
-        run_eval(dataset=args.dataset)
-    elif args.evaluate_no_gt:
-        run_eval_no_gt(dataset=args.dataset)
     elif args.question:
         _handle_question(args.question, debug=args.debug)
     elif args.cli:
@@ -75,8 +71,6 @@ Contoh penggunaan:
   python main.py --ingest --dataset all             # ingest semua dataset (pi, kkp, skripsi, non_skripsi)
   python main.py --ingest --dataset both            # ingest dataset utama (pi, kkp)
   python main.py --ingest --dataset skripsi         # ingest data skripsi saja
-  python main.py --evaluate --dataset both          # evaluasi RAGAS dengan ground truth
-  python main.py --evaluate-no-gt                   # evaluasi RAGAS tanpa ground truth
   python main.py --debug --question "..."           # debug mode
         """,
     )
@@ -89,18 +83,12 @@ Contoh penggunaan:
     commands.add_argument(
         "--ingest", action="store_true", help="Jalankan ingestion: embed + upload data ke Supabase"
     )
-    commands.add_argument(
-        "--evaluate", action="store_true", help="Jalankan evaluasi RAGAS (dengan ground truth)"
-    )
-    commands.add_argument(
-        "--evaluate-no-gt", action="store_true", help="Jalankan evaluasi RAGAS TANPA ground truth"
-    )
 
     parser.add_argument(
         "--dataset",
         choices=[*DATASET_FILES, *DATASET_GROUPS],
         default="all",
-        help="Dataset untuk --ingest/--evaluate/--evaluate-no-gt: pi, kkp, skripsi, non_skripsi, both, atau all",
+        help="Dataset untuk --ingest: pi, kkp, skripsi, non_skripsi, both, atau all",
     )
     parser.add_argument(
         "--debug", action="store_true", help="Tampilkan detail setiap tahap pipeline"
@@ -162,55 +150,6 @@ def _ingest_dataset(name: str, run_ingestion) -> None:
     stats = run_ingestion(child_chunks_path=str(child_path), parent_chunks_path=str(parent_path))
     logger.info(f"Ingestion selesai untuk {name.upper()}!")
     logger.info(f"Stats: {stats}")
-
-
-def run_eval(dataset: str = "pi") -> None:
-    """Evaluasi RAG pipeline dengan RAGAS (menggunakan ground truth)."""
-    from src.evaluation.ragas_eval import EVAL_QUESTIONS_KKP, EVAL_QUESTIONS_PI, run_evaluation
-
-    eval_question_map = {
-        "pi": EVAL_QUESTIONS_PI,
-        "kkp": EVAL_QUESTIONS_KKP,
-        "both": EVAL_QUESTIONS_PI + EVAL_QUESTIONS_KKP,
-    }
-
-    if dataset not in eval_question_map:
-        logger.error(
-            f"Dataset '{dataset}' tidak didukung untuk --evaluate. "
-            f"Pilihan yang valid: {', '.join(eval_question_map)}."
-        )
-        sys.exit(1)
-
-    eval_data = eval_question_map[dataset]
-    logger.info(f"Evaluasi dataset: {dataset.upper()} ({len(eval_data)} pertanyaan)")
-
-    def pipeline_fn(question: str) -> dict:
-        result = run_rag_pipeline(question, debug=False)
-        return {"answer": result["answer"], "contexts": result["contexts"]}
-
-    scores = run_evaluation(pipeline_fn=pipeline_fn, eval_data=eval_data)
-    logger.info(f"Evaluation scores: {scores}")
-
-
-def run_eval_no_gt(dataset: str = "all") -> None:
-    """Evaluasi RAG pipeline TANPA ground truth (lebih objektif)."""
-    from src.evaluation.ragas_eval_no_gt import run_full_evaluation_no_gt
-
-    logger.info(f"Memulai evaluasi tanpa ground truth untuk dataset: {dataset}")
-
-    def pipeline_fn(question: str):
-        result = run_rag_pipeline(question, debug=False)
-        return result["answer"], result["contexts"]
-
-    results, main_file, review_file = run_full_evaluation_no_gt(pipeline_fn, dataset=dataset)
-
-    logger.info("Evaluasi selesai!")
-    logger.info(f"Hasil disimpan di: {main_file}")
-    if review_file:
-        logger.info(f"Item untuk review manual disimpan di: {review_file}")
-
-    status = "LULUS" if results.get("overall_pass") else "TIDAK LULUS"
-    logger.info(f"Ringkasan (tanpa guardrail failure): {status}")
 
 
 def _handle_question(question: str, debug: bool) -> None:
