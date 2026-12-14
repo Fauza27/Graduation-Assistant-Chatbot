@@ -23,6 +23,8 @@ from src.retrieval.domains import DOMAIN_PATTERNS, NON_SKRIPSI_TRACK_TERMS, expl
 # Jenis rencana: SIMPLE = satu kueri pencarian; COMPLEX = lebih dari satu kueri
 # (pertanyaan dipecah, atau dicari di dua panduan sekaligus).
 class QueryComplexity(str, Enum):
+    """Tingkat kerumitan rencana pencarian: sederhana atau kompleks."""
+
     SIMPLE = "simple"
     COMPLEX = "complex"
 
@@ -367,6 +369,7 @@ def _shared_comparison_queries(query: str) -> tuple[str, ...]:
 
 # Menghapus nama panduan (boleh diawali "TA"/"tugas akhir") di akhir teks.
 def _strip_trailing_domain(text: str, domain: str) -> str:
+    """Buang nama panduan di akhir teks bila ada."""
     return re.sub(
         rf"(?:\b(?:ta|tugas akhir)\s+)?(?:{DOMAIN_PATTERNS[domain]})$",
         "",
@@ -397,6 +400,7 @@ def _grade_posting_queries(query: str) -> tuple[str, ...]:
 
 # Mencari satu panduan yang disebut dalam pertanyaan; None bila tidak ada atau lebih dari satu.
 def _find_single_domain(query: str) -> str | None:
+    """Nama panduan bila pertanyaan menyebut tepat satu, selain itu None."""
     query_lower = query.lower()
     matched: list[str] = []
 
@@ -423,6 +427,7 @@ def _find_single_domain(query: str) -> str | None:
 
 # Memeriksa apakah suatu kueri sudah mengandung sebutan panduan atau istilah jalur Non-Skripsi.
 def _contains_domain(query: str) -> bool:
+    """True bila pertanyaan menyebut nama panduan apa pun."""
     query_lower = query.lower()
     return any(term in query_lower for _, terms in _DOMAIN_TERMS for term in terms) or any(
         term in query_lower for term in NON_SKRIPSI_TRACK_TERMS

@@ -101,6 +101,7 @@ class AdminRateLimiter:
             }
 
     def _count_failures(self, key: str) -> int:
+        """Jumlah percobaan gagal yang masih dalam jendela waktu untuk satu kunci."""
         return sum(not attempt.success for attempt in self._attempts.get(key, ()))
 
     def _remove_expired(self, now: float) -> None:
@@ -130,4 +131,5 @@ def record_admin_login_attempt(username: str, request, success: bool) -> None:
 
 
 def get_admin_rate_limiter_stats() -> dict[str, object]:
+    """Statistik pembatas percobaan login admin."""
     return _admin_rate_limiter.get_stats()

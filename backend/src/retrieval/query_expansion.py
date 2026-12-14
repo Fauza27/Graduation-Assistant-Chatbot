@@ -61,6 +61,7 @@ class _Rule(NamedTuple):
 
 
 def _phrase_pattern(phrase: str) -> re.Pattern[str]:
+    """Pola regex untuk mencocokkan frasa sebagai kata utuh."""
     return re.compile(rf"(?<!\w){re.escape(phrase)}(?!\w)", re.IGNORECASE)
 
 

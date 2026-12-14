@@ -8,10 +8,12 @@ from loguru import logger
 
 
 def load_child_chunks(path: str | Path) -> list[dict]:
+    """Muat child chunk dari berkas JSON dan periksa field wajibnya."""
     return _load_chunks(path, "Child", "id", {"id", "title", "content", "section"})
 
 
 def load_parent_chunks(path: str | Path) -> list[dict]:
+    """Muat parent chunk dari berkas JSON dan periksa field wajibnya."""
     return _load_chunks(
         path, "Parent", "parent_id", {"parent_id", "title", "content", "section", "child_ids"}
     )

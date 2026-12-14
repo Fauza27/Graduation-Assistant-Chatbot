@@ -191,6 +191,7 @@ def _resolve_section_filter(section: str | None, source: str | None) -> str | No
 
 
 def _contains_any(text: str, keywords: tuple[str, ...]) -> bool:
+    """True bila teks memuat salah satu kata kunci."""
     return any(_matches_keyword(text, keyword) for keyword in keywords)
 
 

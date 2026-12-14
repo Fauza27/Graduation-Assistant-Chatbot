@@ -60,6 +60,7 @@ class CrossEncoderReranker:
         )
 
     def _get_model(self) -> Any:
+        """Muat model cross-encoder sekali saja, aman dari pemuatan ganda."""
         # Kunci mencegah dua permintaan pertama memuat model bersamaan.
         with _model_lock:
             return _load_model(self.model_name)
@@ -125,6 +126,7 @@ class CrossEncoderReranker:
         starts = [*range(0, last_start + 1, max(body_budget // 2, 1)), last_start]
 
         def relevance(start: int) -> tuple[int, int, int]:
+            """Hitung kecocokan kata kunci pada satu jendela teks."""
             window = content[start : start + body_budget].casefold()
             counts = [window.count(term) for term in terms]
             # Utamakan ragam kata yang cocok, lalu jumlah kemunculan, lalu posisi paling awal.

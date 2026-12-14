@@ -45,6 +45,7 @@ def run_ingestion(child_chunks_path: str, parent_chunks_path: str) -> dict:
 
 
 def build_child_to_parent_map(parents: list[dict]) -> dict[str, str]:
+    """Peta dari setiap child_id ke parent_id-nya."""
     return {child_id: parent["parent_id"] for parent in parents for child_id in parent["child_ids"]}
 
 
@@ -111,11 +112,13 @@ def upsert_child_chunks_with_embeddings(
 
 
 def _existing_ids(table: str, id_column: str) -> set[str]:
+    """Kumpulan id yang sudah ada di sebuah tabel, untuk menghindari duplikat."""
     rows = get_supabase_client().table(table).select(id_column).execute().data
     return {row[id_column] for row in rows}
 
 
 def _build_child_row(child: dict, embedding: list[float], parent_id: str) -> dict:
+    """Susun satu baris child chunk siap unggah beserta embedding dan metadatanya."""
     metadata = {
         "parent_id": parent_id,
         "title": child["title"],

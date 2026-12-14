@@ -22,6 +22,8 @@ from src.utils.page_sorting import smart_page_sort_key
 # Ringkasan child yang cocok untuk satu parent: skor terbaik, daftar id child, dan isi child-nya.
 @dataclass
 class ParentMatchInfo:
+    """Skor terbaik satu parent beserta child yang cocok dengannya."""
+
     best_score: float
     matched_children: list[str] = field(default_factory=list)
     matched_child_documents: list[dict] = field(default_factory=list)

@@ -89,6 +89,7 @@ def list_knowledge_tree(supabase: Client) -> dict[str, Any]:
 
 
 def _sorted_pages(pages: list[str] | None) -> list[str]:
+    """Urutkan nomor halaman secara alami (2 sebelum 10)."""
     return sorted(pages or [], key=smart_page_sort_key)
 
 
@@ -143,5 +144,6 @@ def get_edit_status(child_id: str, supabase: Client) -> dict[str, Any] | None:
 
 
 def _first_row(query) -> dict[str, Any] | None:
+    """Baris pertama hasil kueri, atau None bila kosong."""
     rows = query.limit(1).execute().data
     return rows[0] if rows else None

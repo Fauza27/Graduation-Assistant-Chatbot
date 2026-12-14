@@ -36,11 +36,14 @@ MULTI_QUERY_RRF_K = 60
 # Hasil akhir retrieval: daftar dokumen parent untuk LLM dan penanda apakah hasilnya kosong.
 @dataclass
 class RetrievalResult:
+    """Hasil pencarian: dokumen parent dan tanda apakah kosong."""
+
     parent_documents: list[dict]
     is_empty: bool
 
     @property
     def num_docs(self) -> int:
+        """Jumlah dokumen parent yang ditemukan."""
         return len(self.parent_documents)
 
 

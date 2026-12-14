@@ -16,6 +16,8 @@ from src.database import get_supabase_client as _get_supabase_client
 
 @dataclass
 class RetrievalCacheEntry:
+    """Satu entri cache hasil pencarian beserta revisi pengetahuan saat disimpan."""
+
     documents: list[dict]
     metrics: dict[str, Any]
 
@@ -61,6 +63,7 @@ class RevisionedRetrievalCache:
     def lookup(
         self, resolved_query: str, original_question: str
     ) -> tuple[int | None, RetrievalCacheEntry | None]:
+        """Ambil hasil dari cache bila masih sesuai revisi pengetahuan terkini."""
         revision = self._read_revision()
         if revision is None:
             return None, None
@@ -79,6 +82,7 @@ class RevisionedRetrievalCache:
         documents: list[dict],
         metrics: dict[str, Any],
     ) -> bool:
+        """Simpan hasil ke cache hanya bila revisi pengetahuan belum berubah."""
         if revision is None or self._read_revision() != revision:
             return False
 
@@ -90,6 +94,7 @@ class RevisionedRetrievalCache:
         return True
 
     def _read_revision(self) -> int | None:
+        """Nomor revisi pengetahuan terkini, atau None bila tidak terbaca."""
         try:
             return self._revision_reader()
         except Exception as exc:

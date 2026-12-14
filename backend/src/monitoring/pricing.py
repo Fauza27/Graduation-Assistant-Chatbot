@@ -30,6 +30,7 @@ def calculate_embedding_cost(model: str, tokens: int | None) -> float:
 
 
 def _find_price(kind: str, model: str) -> dict[str, float] | None:
+    """Harga satu model dari pricing.yaml, atau None bila tak terdaftar."""
     price = _load_pricing()[kind].get(model)
     if price is None:
         logger.warning("[pricing] Model '{}' tidak ada di pricing.yaml, biaya dihitung 0.", model)

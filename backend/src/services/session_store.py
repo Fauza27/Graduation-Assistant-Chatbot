@@ -60,14 +60,17 @@ class SessionCache:
             return self._items.get(session_id)
 
     def put(self, session_id: str, memory: ConversationMemory, owner_id: str | None = None) -> None:
+        """Simpan memori sesi ke cache beserta id pemiliknya."""
         with self._lock:
             self._items[session_id] = CachedSession(memory=memory, owner_id=owner_id)
 
     def remove(self, session_id: str) -> None:
+        """Keluarkan sesi dari cache."""
         with self._lock:
             self._items.pop(session_id, None)
 
     def stats(self) -> dict[str, Any]:
+        """Ringkasan isi cache untuk pemantauan."""
         with self._lock:
             return {
                 "cache_size": len(self._items),
@@ -87,6 +90,7 @@ class DatabaseSessionStore(SessionStore):
 
     @staticmethod
     def _create_supabase_client() -> Client:
+        """Klien Supabase untuk store sesi."""
         return get_supabase_client()
 
     def _test_connection(self) -> None:
@@ -270,6 +274,7 @@ class DatabaseSessionStore(SessionStore):
 
 
 def _now() -> str:
+    """Waktu sekarang (UTC) dalam format ISO 8601."""
     return datetime.now(timezone.utc).isoformat()
 
 

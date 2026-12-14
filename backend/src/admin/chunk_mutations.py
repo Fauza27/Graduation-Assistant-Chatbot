@@ -45,6 +45,7 @@ def save_chunk(
 
 
 def _validate_updates(title: str | None, pages: str | None, content: str | None) -> None:
+    """Pastikan minimal satu field diisi sebelum menyimpan."""
     if title is None and pages is None and content is None:
         raise ValueError("At least one field must be provided for update")
     for name, value, limit in (
@@ -90,6 +91,7 @@ def process_chunk_reembed(log_id: str, child_id: str, new_content: str, supabase
 
 
 def _create_chunk_embedding(content: str) -> list[float]:
+    """Buat vektor embedding untuk isi sebuah chunk."""
     # Keep the existing embedding configuration; load it only for embedding work.
     from src.ingestion.embedder import get_openai_embeddings
 
