@@ -23,13 +23,19 @@ from config.settings import get_settings
 from src.generation.chain import get_rag_generator
 from src.generation.memory import ConversationMemory
 from src.generation.summarizer import get_conversation_summarizer
-from src.monitoring.context import clear_current, get_current, new_collector, set_field, stage
+from src.monitoring.context import (
+    RequestMetricsCollector,
+    clear_current,
+    get_current,
+    new_collector,
+    set_field,
+    stage,
+)
 from src.monitoring.errors import (
+    ChatError,
     OpenAIServiceError,
     RequestDeadlineExceeded,
-    RetrievalError,
     SupabaseServiceError,
-    classify_exception,
 )
 from src.monitoring.pipeline_snapshot import capture_pipeline_snapshot
 from src.monitoring.tracing import trace_span
@@ -107,14 +113,9 @@ def chat(
         )
 
     except SessionAccessError:
-        # Re-raise SessionAccessError to let global handler convert to HTTP 403
+        # Diubah menjadi HTTP 403 oleh handler global di application.py.
         raise
-    except (
-        RetrievalError,
-        OpenAIServiceError,
-        RequestDeadlineExceeded,
-        SupabaseServiceError,
-    ) as exc:
+    except ChatError as exc:
         _persist_error_metrics(collector, exc)
         raise
     except Exception as exc:
@@ -142,7 +143,7 @@ def _reject_invalid_input(query: str, session_id: str) -> dict[str, Any] | None:
 
 def _prepare_collector(
     query: str, session_id: str, username: str, channel: str, mahasiswa_id: str | None
-) -> Any:
+) -> RequestMetricsCollector:
     """Ambil buku catatan monitoring request ini, atau buat baru jika belum ada.
 
     Dari website, collector sudah dibuat di chat_endpoint. Dari Telegram/CLI,
@@ -172,7 +173,7 @@ def _run_chat_steps(
     username: str,
     channel: str,
     mahasiswa_id: str | None,
-    collector: Any,
+    collector: RequestMetricsCollector,
     t_start: float,
 ) -> dict[str, Any]:
     """Jalankan langkah 1-4 dari chat() untuk satu pertanyaan yang sudah valid."""
@@ -288,7 +289,7 @@ def _answer_from_plan(
     query_plan: QueryPlan,
     memory: ConversationMemory,
     session_id: str,
-    collector: Any,
+    collector: RequestMetricsCollector,
 ) -> tuple[list[dict], str, list[dict]]:
     """Hasilkan (dokumen, jawaban, sumber) berdasarkan QueryPlan.
 
@@ -335,7 +336,7 @@ def _answer_from_plan(
     return retrieval_docs, answer, sources_list
 
 
-def _get_retrieval_documents(plan: QueryPlan, collector: Any) -> list[dict]:
+def _get_retrieval_documents(plan: QueryPlan, collector: RequestMetricsCollector) -> list[dict]:
     """
     Fetch relevant documents with thread-safe caching and monitoring restoration.
     """
@@ -480,7 +481,7 @@ def _save_memory_if_needed(
 
 
 def _record_success_metrics(
-    collector: Any, answer: str, sources_list: list[dict], channel: str
+    collector: RequestMetricsCollector, answer: str, sources_list: list[dict], channel: str
 ) -> None:
     """Tandai request berhasil di collector, lalu simpan metriknya."""
     collector.status = "success"
@@ -491,21 +492,14 @@ def _record_success_metrics(
     persist_metrics(collector)
 
 
-def _persist_error_metrics(collector: Any, exc: Exception) -> None:
-    """Classify and persist a failed request consistently."""
-    error_source, error_type = classify_exception(exc)
-    collector.status = "error"
-    collector.error_source = error_source
-    collector.error_type = error_type
-    if collector.channel == "website":
-        if isinstance(exc, RequestDeadlineExceeded):
-            collector.http_status = 504
-        elif isinstance(exc, (RetrievalError, OpenAIServiceError, SupabaseServiceError)):
-            collector.http_status = 503
+def _persist_error_metrics(collector: RequestMetricsCollector, exc: Exception) -> None:
+    """Simpan metrik request yang gagal; kode HTTP hanya berlaku untuk website."""
+    is_website_error = collector.channel == "website" and isinstance(exc, ChatError)
+    collector.mark_error(exc, http_status=exc.http_status if is_website_error else None)
     persist_metrics(collector)
 
 
-def _generic_error_result(collector: Any, exc: Exception) -> dict[str, Any]:
+def _generic_error_result(collector: RequestMetricsCollector, exc: Exception) -> dict[str, Any]:
     """Hasil untuk error tak terduga: pesan umum untuk pengguna + jenis error."""
     return {
         "request_id": collector.request_id,

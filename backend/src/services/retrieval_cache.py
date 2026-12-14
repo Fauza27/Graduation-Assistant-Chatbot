@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
-from functools import lru_cache
 from threading import Lock
 from typing import Any
 
 from cachetools import TTLCache
 from loguru import logger
+
+from src.database import get_supabase_client as _get_supabase_client
 
 
 @dataclass
@@ -36,17 +37,6 @@ def read_knowledge_revision() -> int:
     if type(revision) is not int or revision < 0:
         raise ValueError("Knowledge revision must be a non-negative integer")
     return revision
-
-
-@lru_cache(maxsize=1)
-def _get_supabase_client():
-    """Reuse the service client, but never cache the knowledge revision."""
-    from supabase import create_client
-
-    from config.settings import get_settings
-
-    settings = get_settings()
-    return create_client(settings.supabase_url, settings.supabase_service_key)
 
 
 class RevisionedRetrievalCache:

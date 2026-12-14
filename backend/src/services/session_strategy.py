@@ -1,24 +1,22 @@
+"""Penyimpanan sesi percakapan.
+
+- SessionStore: daftar operasi yang wajib dimiliki setiap penyimpanan.
+- InMemorySessionStrategy: menyimpan sesi di memori proses (development dan pengujian).
+- DatabaseSessionStore (session_store.py): menyimpan sesi di Supabase.
+- create_session_store(): memilih penyimpanan sesuai USE_DATABASE_SESSIONS.
+- verify_session_owner(): mencegah satu akun membuka sesi milik akun lain.
 """
-Session storage strategies.
 
-Strategy Pattern untuk memisahkan cara penyimpanan session
-dari business logic aplikasi.
-
-Strategies:
-- DatabaseSessionStrategy: menggunakan DatabaseSessionStore.
-- InMemorySessionStrategy: menyimpan session di memory proses.
-
-Factory:
-- create_session_store(): memilih strategy berdasarkan konfigurasi.
-"""
+from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from threading import Lock
 from time import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from cachetools import TTLCache
 from loguru import logger
 
 from config.settings import get_settings
@@ -26,184 +24,76 @@ from src.generation.memory import ConversationMemory, create_conversation_memory
 from src.monitoring.errors import SessionAccessError
 from src.services.session_views import build_session_title, serialize_messages
 
-if TYPE_CHECKING:
-    from src.services.session_store import DatabaseSessionStore
+
+class SessionStore(ABC):
+    """Operasi yang wajib dimiliki setiap penyimpanan sesi."""
+
+    @abstractmethod
+    def load_memory(self, session_id: str, mahasiswa_id: str | None = None) -> ConversationMemory:
+        """Ambil memori sesi, atau memori kosong untuk sesi baru."""
+
+    @abstractmethod
+    def save_memory(
+        self,
+        session_id: str,
+        memory: ConversationMemory,
+        channel: str = "telegram",
+        mahasiswa_id: str | None = None,
+    ) -> None:
+        """Simpan memori sesi."""
+
+    @abstractmethod
+    def delete_session(self, session_id: str, mahasiswa_id: str | None = None) -> bool:
+        """Hapus sesi; False bila sesinya tidak ada."""
+
+    @abstractmethod
+    def get_session_stats(self) -> dict[str, Any]:
+        """Statistik sesi untuk halaman kesehatan aplikasi."""
+
+    @abstractmethod
+    def list_sessions_for_user(self, mahasiswa_id: str) -> list[dict[str, Any]]:
+        """Daftar sesi milik satu mahasiswa, dari yang terbaru."""
+
+    @abstractmethod
+    def get_session_details_for_user(
+        self, session_id: str, mahasiswa_id: str
+    ) -> dict[str, Any] | None:
+        """Isi percakapan satu sesi; None bila tidak ada atau bukan miliknya."""
+
+    def log_chat_interaction(self, user_id: str, username: str, question: str, answer: str) -> None:
+        """Catat tanya-jawab ke chat_logs; tanpa basis data, tidak melakukan apa-apa."""
+        return None
 
 
 @dataclass
 class SessionEntry:
-    """
-    Data session yang disimpan oleh in-memory strategy.
-
-    Menyatukan seluruh metadata session dalam satu object
-    agar tidak perlu menggunakan beberapa dictionary paralel.
-    """
+    """Satu sesi yang disimpan di memori proses."""
 
     memory: ConversationMemory
-    last_access: float
     owner_id: str | None = None
-
-
-class SessionStore(ABC):
-    """
-    Contract untuk seluruh implementasi session storage.
-    """
-
-    @abstractmethod
-    def load_memory(self, session_id: str, mahasiswa_id: str | None = None) -> ConversationMemory:
-        """Load memory untuk sebuah session."""
-        ...
-
-    @abstractmethod
-    def save_memory(
-        self,
-        session_id: str,
-        memory: ConversationMemory,
-        channel: str = "telegram",
-        mahasiswa_id: str | None = None,
-    ) -> None:
-        """Simpan memory untuk sebuah session."""
-        ...
-
-    @abstractmethod
-    def delete_session(self, session_id: str, mahasiswa_id: str | None = None) -> bool:
-        """Hapus sebuah session."""
-        ...
-
-    @abstractmethod
-    def get_session_stats(self) -> dict[str, Any]:
-        """Ambil statistik session."""
-        ...
-
-    def cleanup_idle_sessions(self) -> int:
-        """Alias kompatibilitas; cleanup tidak boleh menghapus session database."""
-        return self.cleanup_cache()
-
-    @abstractmethod
-    def cleanup_cache(self) -> int:
-        """Bersihkan state session yang hanya tersimpan di memory proses."""
-        ...
-
-    def log_chat_interaction(self, user_id: str, username: str, question: str, answer: str) -> None:
-        """
-        Optional operation.
-
-        Default no-op agar strategy yang tidak memiliki
-        backing database tidak wajib melakukan logging.
-        """
-        return None
-
-    @abstractmethod
-    def list_sessions_for_user(self, mahasiswa_id: str) -> list[dict[str, Any]]:
-        """List all sessions for a specific user."""
-        ...
-
-    @abstractmethod
-    def get_session_details_for_user(
-        self, session_id: str, mahasiswa_id: str
-    ) -> dict[str, Any] | None:
-        """Get detailed session data for a specific user."""
-        ...
-
-
-class DatabaseSessionStrategy(SessionStore):
-    """
-    Strategy untuk session yang disimpan menggunakan database.
-
-    DatabaseSessionStore menangani detail database dan cache,
-    sedangkan class ini hanya berfungsi sebagai adapter ke
-    SessionStore interface.
-    """
-
-    def __init__(self, store: "DatabaseSessionStore") -> None:
-        self._store = store
-        logger.info("Using database-backed session storage strategy")
-
-    def load_memory(self, session_id: str, mahasiswa_id: str | None = None) -> ConversationMemory:
-        return self._store.load_memory(session_id, mahasiswa_id)
-
-    def save_memory(
-        self,
-        session_id: str,
-        memory: ConversationMemory,
-        channel: str = "telegram",
-        mahasiswa_id: str | None = None,
-    ) -> None:
-        self._store.save_memory(session_id, memory, channel, mahasiswa_id)
-
-    def delete_session(self, session_id: str, mahasiswa_id: str | None = None) -> bool:
-        return self._store.delete_session(session_id, mahasiswa_id)
-
-    def get_session_stats(self) -> dict[str, Any]:
-        return self._store.get_session_stats()
-
-    def cleanup_cache(self) -> int:
-        return self._store.cleanup_cache()
-
-    def log_chat_interaction(self, user_id: str, username: str, question: str, answer: str) -> None:
-        self._store.log_chat_interaction(user_id, username, question, answer)
-
-    def list_sessions_for_user(self, mahasiswa_id: str) -> list[dict[str, Any]]:
-        return self._store.list_sessions_for_user(mahasiswa_id)
-
-    def get_session_details_for_user(
-        self, session_id: str, mahasiswa_id: str
-    ) -> dict[str, Any] | None:
-        return self._store.get_session_details_for_user(session_id, mahasiswa_id)
+    last_access: float = field(default_factory=time)
 
 
 class InMemorySessionStrategy(SessionStore):
-    """
-    Strategy untuk session yang disimpan di memory proses.
+    """Sesi di memori proses, untuk development dan pengujian.
 
-    Cocok untuk:
-    - development
-    - testing
-    - fallback yang memang diizinkan oleh konfigurasi
-
-    Session akan dihapus berdasarkan:
-    - TTL / idle timeout
-    - MAX_ACTIVE_SESSIONS
+    TTLCache menghapus sesi yang tidak dipakai selama `ttl_seconds`, dan sesi yang
+    paling lama tidak dipakai bila jumlahnya melewati `max_sessions`.
     """
 
     def __init__(self, max_sessions: int, ttl_seconds: int):
-        self._sessions: dict[str, SessionEntry] = {}
-        self._max_sessions = max(1, max_sessions)
-        self._ttl_seconds = max(1, ttl_seconds)
+        self._sessions: TTLCache[str, SessionEntry] = TTLCache(
+            maxsize=max_sessions, ttl=ttl_seconds, timer=time
+        )
         self._lock = Lock()
-
         logger.info("Using in-memory session storage strategy")
 
     def load_memory(self, session_id: str, mahasiswa_id: str | None = None) -> ConversationMemory:
-        """
-        Ambil memory session.
-
-        Jika session belum ada, buat memory baru.
-        """
-        now = time()
-
         with self._lock:
-            self._remove_idle_sessions(now)
-
-            entry = self._sessions.get(session_id)
-
-            if entry is not None:
-                verify_session_owner(
-                    session_owner_id=entry.owner_id, requested_owner_id=mahasiswa_id
-                )
-
-                entry.last_access = now
-                return entry.memory
-
-            verify_new_session_id(session_id, mahasiswa_id)
-            memory = create_conversation_memory()
-
-            self._sessions[session_id] = SessionEntry(
-                memory=memory, last_access=now, owner_id=mahasiswa_id
-            )
-
-            self._evict_lru_if_needed()
-
+            entry = self._get_verified_entry(session_id, mahasiswa_id)
+            memory = entry.memory if entry else create_conversation_memory()
+            # Disimpan ulang supaya waktu kedaluwarsanya dihitung dari akses terakhir.
+            self._sessions[session_id] = SessionEntry(memory, mahasiswa_id)
             return memory
 
     def save_memory(
@@ -213,162 +103,84 @@ class InMemorySessionStrategy(SessionStore):
         channel: str = "telegram",
         mahasiswa_id: str | None = None,
     ) -> None:
-        """
-        Simpan/update memory session.
-
-        Ownership tetap diperiksa jika session sudah ada.
-        """
-        now = time()
-
         with self._lock:
-            entry = self._sessions.get(session_id)
+            self._get_verified_entry(session_id, mahasiswa_id)
+            self._sessions[session_id] = SessionEntry(memory, mahasiswa_id)
 
-            if entry is not None:
-                verify_session_owner(
-                    session_owner_id=entry.owner_id, requested_owner_id=mahasiswa_id
-                )
-            else:
-                verify_new_session_id(session_id, mahasiswa_id)
-
-            self._sessions[session_id] = SessionEntry(
-                memory=memory, last_access=now, owner_id=mahasiswa_id
-            )
-
-            self._evict_lru_if_needed()
-
-    def _evict_lru_if_needed(self) -> None:
-        """
-        Hapus session paling lama digunakan jika kapasitas penuh.
-
-        Sorting hanya dilakukan ketika jumlah session melewati
-        batas maksimum, bukan pada setiap operasi read.
-        """
-        overflow = len(self._sessions) - self._max_sessions
-
-        if overflow <= 0:
-            return
-
-        oldest_sessions = sorted(self._sessions.items(), key=lambda item: item[1].last_access)[
-            :overflow
-        ]
-
-        for session_id, _ in oldest_sessions:
-            del self._sessions[session_id]
-
-        logger.info("Evicted {} LRU session(s) due to " "MAX_ACTIVE_SESSIONS cap", overflow)
+    def _get_verified_entry(self, session_id: str, mahasiswa_id: str | None) -> SessionEntry | None:
+        """Sesi yang tersimpan setelah pemiliknya diperiksa; None untuk sesi baru."""
+        entry = self._sessions.get(session_id)
+        if entry is None:
+            verify_new_session_id(session_id, mahasiswa_id)
+        else:
+            verify_session_owner(session_owner_id=entry.owner_id, requested_owner_id=mahasiswa_id)
+        return entry
 
     def delete_session(self, session_id: str, mahasiswa_id: str | None = None) -> bool:
-        """
-        Hapus session jika session ditemukan dan user berhak
-        menghapusnya.
-        """
         with self._lock:
             entry = self._sessions.get(session_id)
-
             if entry is None:
                 return False
-
             verify_session_owner(session_owner_id=entry.owner_id, requested_owner_id=mahasiswa_id)
-
             del self._sessions[session_id]
-
-            logger.info("Session {} deleted", session_id)
-
-            return True
+        logger.info("Session {} deleted", session_id)
+        return True
 
     def get_session_stats(self) -> dict[str, Any]:
-        """Ambil statistik session aktif."""
         with self._lock:
-            return {
-                "active_sessions": len(self._sessions),
-                "total_turns": sum(entry.memory.turn_count for entry in self._sessions.values()),
-                "sessions": list(self._sessions.keys()),
-                "storage_type": "in_memory",
-            }
-
-    def cleanup_cache(self) -> int:
-        """Hapus entry cache in-memory yang sudah idle melebihi TTL."""
-        with self._lock:
-            return self._remove_idle_sessions(time())
-
-    def _remove_idle_sessions(self, now: float) -> int:
-        """Hapus semua session yang melebihi TTL."""
-        expired_ids = [
-            session_id
-            for session_id, entry in self._sessions.items()
-            if now - entry.last_access > self._ttl_seconds
-        ]
-
-        for session_id in expired_ids:
-            del self._sessions[session_id]
-
-        if expired_ids:
-            logger.info("Evicted {} idle session(s)", len(expired_ids))
-
-        return len(expired_ids)
+            sessions = dict(self._sessions)
+        return {
+            "active_sessions": len(sessions),
+            "total_turns": sum(entry.memory.turn_count for entry in sessions.values()),
+            "sessions": list(sessions),
+            "storage_type": "in_memory",
+        }
 
     def list_sessions_for_user(self, mahasiswa_id: str) -> list[dict[str, Any]]:
-        """List all sessions for a specific user (in-memory implementation)."""
         with self._lock:
-            sessions = [
-                {
-                    "session_id": session_id,
-                    "title": build_session_title(
-                        [
-                            {"role": turn.role, "content": turn.content}
-                            for turn in entry.memory.turns
-                        ]
-                    ),
-                    "last_access": datetime.fromtimestamp(
-                        entry.last_access, tz=timezone.utc
-                    ).isoformat(),
-                }
+            owned = [
+                (session_id, entry)
                 for session_id, entry in self._sessions.items()
                 if entry.owner_id == mahasiswa_id
             ]
-            sessions.sort(key=lambda s: s["last_access"], reverse=True)
-            return sessions
+        owned.sort(key=lambda item: item[1].last_access, reverse=True)
+        return [
+            {
+                "session_id": session_id,
+                "title": build_session_title(entry.memory.to_dict()),
+                "last_access": datetime.fromtimestamp(
+                    entry.last_access, tz=timezone.utc
+                ).isoformat(),
+            }
+            for session_id, entry in owned
+        ]
 
     def get_session_details_for_user(
         self, session_id: str, mahasiswa_id: str
     ) -> dict[str, Any] | None:
-        """Get detailed session data for a specific user (in-memory implementation)."""
         with self._lock:
             entry = self._sessions.get(session_id)
-
-            if entry is None or entry.owner_id != mahasiswa_id:
-                return None
-
-            return {
-                "messages": serialize_messages(
-                    [
-                        {"role": turn.role, "content": turn.content, "sources": turn.sources}
-                        for turn in entry.memory.turns
-                    ]
-                )
-            }
+        if entry is None or entry.owner_id != mahasiswa_id:
+            return None
+        return {"messages": serialize_messages([vars(turn) for turn in entry.memory.turns])}
 
 
 def create_session_store() -> SessionStore:
+    """Pilih penyimpanan sesi sesuai pengaturan."""
     settings = get_settings()
-
     if not settings.USE_DATABASE_SESSIONS:
         return InMemorySessionStrategy(
             max_sessions=settings.MAX_ACTIVE_SESSIONS, ttl_seconds=settings.SESSION_CLEANUP_INTERVAL
         )
 
+    from src.services.session_store import DatabaseSessionStore
+
     try:
-        from src.services.session_store import get_session_store
-
-        return DatabaseSessionStrategy(get_session_store())
-
+        return DatabaseSessionStore()
     except Exception as exc:
-        logger.critical(
-            "CRITICAL: Failed to initialize database session store! "
-            "Halting startup (fail-fast) to prevent session fragmentation in multi-worker environment: {}",
-            exc,
-        )
-
+        # Aplikasi sengaja berhenti: bila tiap instance memakai memorinya sendiri,
+        # riwayat percakapan mahasiswa akan terpecah-pecah.
+        logger.critical("Failed to initialize database session store: {}", exc)
         raise RuntimeError("Database session store initialization failed") from exc
 
 

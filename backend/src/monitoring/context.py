@@ -57,6 +57,8 @@ from typing import Any
 
 from loguru import logger
 
+from src.monitoring.errors import classify_exception
+
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -195,7 +197,6 @@ class RequestMetricsCollector:
     # ContextVar token untuk restore context sebelumnya.
     _context_token: Any = field(default=None, repr=False)
     _persisted: bool = field(default=False, repr=False)
-    _trace_persisted: bool = field(default=False, repr=False)
     _response_abandoned: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def start_stage(self, name: str) -> None:
@@ -225,6 +226,12 @@ class RequestMetricsCollector:
 
         self._stage_name = None
         self._stage_start = None
+
+    def mark_error(self, exc: Exception, http_status: int | None = None) -> None:
+        """Tandai request gagal beserta asal dan jenis errornya."""
+        self.status = "error"
+        self.error_source, self.error_type = classify_exception(exc)
+        self.http_status = http_status
 
     def total_ms(self) -> float:
         """Return total elapsed time sejak collector dibuat."""

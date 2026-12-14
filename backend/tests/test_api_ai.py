@@ -273,7 +273,14 @@ class TestChatEndpoint:
             collector = new_collector(session_id="s1", channel="website")
             with (
                 patch("src.monitoring.writer._get_supabase_client") as mock_client,
-                patch("src.monitoring.writer._metrics_enabled", return_value=True),
+                patch(
+                    "src.monitoring.writer.get_settings",
+                    return_value=Mock(
+                        ENABLE_REQUEST_METRICS=True,
+                        ENABLE_RESEARCH_REVIEW=False,
+                        EVALUATION_AGENT_ENABLED=False,
+                    ),
+                ),
             ):
                 mock_table = Mock()
                 mock_client.return_value.table.return_value = mock_table

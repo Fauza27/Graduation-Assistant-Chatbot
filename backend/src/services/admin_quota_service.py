@@ -1,262 +1,133 @@
-"""
-Rate limiting service khusus untuk admin authentication.
+"""Pembatas percobaan login admin untuk mencegah tebak-tebakan kata sandi.
 
-WARNING: Implementasi in-memory dengan TTL untuk mencegah brute-force attacks
-pada admin login endpoints.
-
-MULTI-INSTANCE DEPLOYMENT ISSUE:
-- Limit efektif jadi limit × jumlah worker/instance
-- Untuk production multi-instance, pertimbangkan Redis-backed rate limiter
-- Atau gunakan sticky session/load balancer affinity
-
-Berbeda dari quota mahasiswa yang berbasis daily limit, ini menggunakan
-sliding window untuk deteksi abuse cepat.
+Hitungannya disimpan di memori proses, jadi batasnya berlaku per instance. Berbeda dari
+kuota mahasiswa yang harian, pembatas ini menghitung kegagalan dalam jendela waktu geser.
 """
 
 import threading
 import time
-from collections import defaultdict
 from dataclasses import dataclass
 
 from loguru import logger
 
+from src.utils.client_ip import client_ip
 
-@dataclass
+
+@dataclass(frozen=True)
 class LoginAttempt:
-    """Record satu percobaan login"""
+    """Satu percobaan login."""
 
     timestamp: float
     success: bool
-    ip_address: str
 
 
 class AdminRateLimiter:
-    """
-    Rate limiter untuk admin login dengan sliding window approach.
-
-    Features:
-    - Per-username rate limiting
-    - Per-IP rate limiting
-    - Exponential backoff untuk repeated failures
-    - Thread-safe operations
-    """
+    """Kunci sementara username dan IP yang terlalu sering gagal login."""
 
     def __init__(
         self,
         max_attempts_per_username: int = 5,
         max_attempts_per_ip: int = 10,
-        window_seconds: int = 900,  # 15 minutes
-        lockout_duration: int = 1800,  # 30 minutes
+        window_seconds: int = 900,  # 15 menit
+        lockout_duration: int = 1800,  # 30 menit
     ):
         self.max_attempts_per_username = max_attempts_per_username
         self.max_attempts_per_ip = max_attempts_per_ip
         self.window_seconds = window_seconds
         self.lockout_duration = lockout_duration
 
-        # Thread-safe storage
-        self._username_attempts: dict[str, list[LoginAttempt]] = defaultdict(list)
-        self._ip_attempts: dict[str, list[LoginAttempt]] = defaultdict(list)
-        self._lockouts: dict[str, float] = {}  # username/ip -> lockout_until_timestamp
-        self._lock = threading.RLock()
-
-        logger.info(
-            "Admin rate limiter initialized: "
-            f"{max_attempts_per_username} attempts per username, "
-            f"{max_attempts_per_ip} per IP, "
-            f"{window_seconds}s window, "
-            f"{lockout_duration}s lockout"
-        )
+        # Kunci kedua kamus berbentuk "user:<nama>" atau "ip:<alamat>".
+        self._attempts: dict[str, list[LoginAttempt]] = {}
+        self._locked_until: dict[str, float] = {}
+        self._lock = threading.Lock()
 
     def is_allowed(self, username: str, ip_address: str) -> tuple[bool, str]:
-        """
-        Check if login attempt is allowed.
-
-        Returns:
-            (is_allowed, reason_if_blocked)
-        """
+        """Kembalikan (boleh_login, alasan_bila_ditolak)."""
+        user_key, ip_key = f"user:{username}", f"ip:{ip_address}"
         now = time.time()
-
         with self._lock:
-            # Clean expired data
-            self._cleanup_expired_attempts(now)
-
-            # Check active lockouts
-            username_locked_until = self._lockouts.get(f"user:{username}", 0)
-            ip_locked_until = self._lockouts.get(f"ip:{ip_address}", 0)
-
-            if now < username_locked_until:
-                remaining = int(username_locked_until - now)
+            self._remove_expired(now)
+            if user_key in self._locked_until:
+                remaining = int(self._locked_until[user_key] - now)
                 return False, f"Username '{username}' locked for {remaining} more seconds"
-
-            if now < ip_locked_until:
-                remaining = int(ip_locked_until - now)
+            if ip_key in self._locked_until:
+                remaining = int(self._locked_until[ip_key] - now)
                 return False, f"IP address locked for {remaining} more seconds"
-
-            # Count recent attempts
-            username_recent_attempts = len(
-                [
-                    attempt
-                    for attempt in self._username_attempts[username]
-                    if now - attempt.timestamp <= self.window_seconds and not attempt.success
-                ]
-            )
-
-            ip_recent_attempts = len(
-                [
-                    attempt
-                    for attempt in self._ip_attempts[ip_address]
-                    if now - attempt.timestamp <= self.window_seconds and not attempt.success
-                ]
-            )
-
-            # Check limits
-            if username_recent_attempts >= self.max_attempts_per_username:
+            if self._count_failures(user_key) >= self.max_attempts_per_username:
                 return False, f"Too many failed attempts for username '{username}'"
-
-            if ip_recent_attempts >= self.max_attempts_per_ip:
+            if self._count_failures(ip_key) >= self.max_attempts_per_ip:
                 return False, f"Too many failed attempts from IP {ip_address}"
-
             return True, ""
 
     def record_attempt(self, username: str, ip_address: str, success: bool) -> None:
-        """
-        Record login attempt and apply lockouts if necessary.
-        """
+        """Catat percobaan login; kunci username atau IP yang mencapai batas kegagalan."""
+        user_key, ip_key = f"user:{username}", f"ip:{ip_address}"
         now = time.time()
-        attempt = LoginAttempt(timestamp=now, success=success, ip_address=ip_address)
-
         with self._lock:
-            # Record attempt
-            self._username_attempts[username].append(attempt)
-            self._ip_attempts[ip_address].append(attempt)
+            self._remove_expired(now)
+            for key in (user_key, ip_key):
+                self._attempts.setdefault(key, []).append(LoginAttempt(now, success))
 
             if success:
-                # Clear failed attempts on successful login
-                self._username_attempts[username] = [
-                    a for a in self._username_attempts[username] if a.success
-                ]
-                # Remove any existing lockouts
-                self._lockouts.pop(f"user:{username}", None)
-                self._lockouts.pop(f"ip:{ip_address}", None)
+                # Login berhasil menghapus kegagalan username itu dan membuka kuncinya.
+                self._attempts[user_key] = [a for a in self._attempts[user_key] if a.success]
+                self._locked_until.pop(user_key, None)
+                self._locked_until.pop(ip_key, None)
+                logger.info("Admin login successful: {} from {}", username, ip_address)
+                return
 
-                logger.info(f"Admin login successful: {username} from {ip_address}")
-            else:
-                # Count consecutive failures for potential lockout
-                username_failures = len(
-                    [
-                        a
-                        for a in self._username_attempts[username]
-                        if now - a.timestamp <= self.window_seconds and not a.success
-                    ]
-                )
+            logger.warning("Admin login failed: {} from {}", username, ip_address)
+            for key, limit in (
+                (user_key, self.max_attempts_per_username),
+                (ip_key, self.max_attempts_per_ip),
+            ):
+                if self._count_failures(key) >= limit:
+                    self._locked_until[key] = now + self.lockout_duration
+                    logger.warning("Admin login {} locked for {}s", key, self.lockout_duration)
 
-                ip_failures = len(
-                    [
-                        a
-                        for a in self._ip_attempts[ip_address]
-                        if now - a.timestamp <= self.window_seconds and not a.success
-                    ]
-                )
-
-                # Apply lockouts if thresholds exceeded
-                if username_failures >= self.max_attempts_per_username:
-                    self._lockouts[f"user:{username}"] = now + self.lockout_duration
-                    logger.warning(
-                        f"Admin username '{username}' locked for {self.lockout_duration}s "
-                        f"due to {username_failures} failed attempts"
-                    )
-
-                if ip_failures >= self.max_attempts_per_ip:
-                    self._lockouts[f"ip:{ip_address}"] = now + self.lockout_duration
-                    logger.warning(
-                        f"IP {ip_address} locked for {self.lockout_duration}s "
-                        f"due to {ip_failures} failed attempts"
-                    )
-
-                logger.warning(
-                    f"Admin login failed: {username} from {ip_address} "
-                    f"(attempt {username_failures}/{self.max_attempts_per_username})"
-                )
-
-    def get_stats(self) -> dict[str, any]:
-        """Get current rate limiter statistics."""
+    def get_stats(self) -> dict[str, object]:
+        """Statistik pembatas untuk endpoint admin."""
         now = time.time()
-
         with self._lock:
-            self._cleanup_expired_attempts(now)
-
-            active_lockouts = {
-                key: int(lockout_until - now)
-                for key, lockout_until in self._lockouts.items()
-                if now < lockout_until
-            }
-
+            self._remove_expired(now)
+            by_username = [v for key, v in self._attempts.items() if key.startswith("user:")]
             return {
-                "active_lockouts": active_lockouts,
-                "tracked_usernames": len(self._username_attempts),
-                "tracked_ips": len(self._ip_attempts),
-                "total_recent_attempts": sum(
-                    len(attempts) for attempts in self._username_attempts.values()
-                ),
+                "active_lockouts": {
+                    key: int(until - now) for key, until in self._locked_until.items()
+                },
+                "tracked_usernames": len(by_username),
+                "tracked_ips": len(self._attempts) - len(by_username),
+                "total_recent_attempts": sum(len(attempts) for attempts in by_username),
             }
 
-    def _cleanup_expired_attempts(self, now: float) -> None:
-        """Remove old attempts and expired lockouts."""
+    def _count_failures(self, key: str) -> int:
+        return sum(not attempt.success for attempt in self._attempts.get(key, ()))
+
+    def _remove_expired(self, now: float) -> None:
+        """Buang percobaan di luar jendela waktu dan kunci yang sudah berakhir."""
         cutoff = now - self.window_seconds
-
-        # Clean old attempts
-        for username in list(self._username_attempts.keys()):
-            self._username_attempts[username] = [
-                attempt
-                for attempt in self._username_attempts[username]
-                if attempt.timestamp > cutoff
-            ]
-            if not self._username_attempts[username]:
-                del self._username_attempts[username]
-
-        for ip_address in list(self._ip_attempts.keys()):
-            self._ip_attempts[ip_address] = [
-                attempt for attempt in self._ip_attempts[ip_address] if attempt.timestamp > cutoff
-            ]
-            if not self._ip_attempts[ip_address]:
-                del self._ip_attempts[ip_address]
-
-        # Clean expired lockouts
-        expired_lockouts = [
-            key for key, lockout_until in self._lockouts.items() if now >= lockout_until
-        ]
-        for key in expired_lockouts:
-            del self._lockouts[key]
+        recent = {
+            key: [attempt for attempt in attempts if attempt.timestamp > cutoff]
+            for key, attempts in self._attempts.items()
+        }
+        self._attempts = {key: attempts for key, attempts in recent.items() if attempts}
+        self._locked_until = {
+            key: until for key, until in self._locked_until.items() if until > now
+        }
 
 
-# Global instance
 _admin_rate_limiter = AdminRateLimiter()
 
 
 def check_admin_login_allowed(username: str, request) -> tuple[bool, str]:
-    """
-    Check if admin login attempt is allowed.
-
-    Returns:
-        (is_allowed, reason_if_blocked)
-    """
-    ip_address = extract_client_ip(request)
-    return _admin_rate_limiter.is_allowed(username, ip_address)
+    """Kembalikan (boleh_login, alasan_bila_ditolak) untuk request login ini."""
+    return _admin_rate_limiter.is_allowed(username, client_ip(request))
 
 
 def record_admin_login_attempt(username: str, request, success: bool) -> None:
-    """Record admin login attempt with proper IP extraction."""
-    ip_address = extract_client_ip(request)
-    _admin_rate_limiter.record_attempt(username, ip_address, success)
+    """Catat hasil satu percobaan login admin."""
+    _admin_rate_limiter.record_attempt(username, client_ip(request), success)
 
 
-def extract_client_ip(request) -> str:
-    """Extract the client IP added by the Cloud Run proxy (see src.utils.client_ip)."""
-    from src.utils.client_ip import client_ip
-
-    return client_ip(request)
-
-
-def get_admin_rate_limiter_stats() -> dict[str, any]:
-    """Get admin rate limiter statistics."""
+def get_admin_rate_limiter_stats() -> dict[str, object]:
     return _admin_rate_limiter.get_stats()

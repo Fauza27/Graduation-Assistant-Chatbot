@@ -76,8 +76,8 @@ class TestSessionStoreLookup:
     ):
         store = DatabaseSessionStore()
         table = mock_client.return_value.table.return_value
-        read = table.select.return_value.eq.return_value.single.return_value
-        read.execute.return_value.data = {"mahasiswa_id": None}
+        read = table.select.return_value.eq.return_value.limit.return_value
+        read.execute.return_value.data = [{"mahasiswa_id": None}]
         memory = ConversationMemory()
 
         for warm_cache in (False, True):
@@ -99,9 +99,7 @@ class TestSessionStoreLookup:
     def test_new_row_conflict_never_overwrites_another_owner(self, mock_client, mock_conn):
         store = DatabaseSessionStore()
         table = mock_client.return_value.table.return_value
-        table.select.return_value.eq.return_value.single.return_value.execute.return_value.data = (
-            None
-        )
+        table.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = []
         table.upsert.return_value.execute.return_value.data = []
         by_session = table.update.return_value.eq.return_value
         by_session.eq.return_value.execute.return_value.data = []

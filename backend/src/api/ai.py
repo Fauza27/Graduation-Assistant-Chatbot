@@ -14,7 +14,6 @@ from src.monitoring.errors import (
     RetrievalError,
     SessionAccessError,
     SupabaseServiceError,
-    classify_exception,
 )
 from src.monitoring.tracing import current_trace_id, trace_span
 from src.monitoring.writer import persist_metrics, persist_quota_rejection
@@ -40,10 +39,10 @@ class ChatRequest(BaseModel):
     @field_validator("query")
     @classmethod
     def sanitize_query(cls, v: str) -> str:
-        if not v or not v.strip():
+        if not v.strip():
             raise ValueError("Pertanyaan tidak boleh kosong")
 
-        sanitized = sanitize_input(v.strip(), max_length=500)
+        sanitized = sanitize_input(v, max_length=500)
         if not sanitized:
             raise ValueError("Pertanyaan mengandung karakter yang tidak valid")
 
@@ -147,29 +146,30 @@ async def chat_endpoint(body: ChatRequest, request: Request):
     # Langkah 5: ubah setiap jenis error menjadi kode HTTP yang sesuai
     except SessionAccessError as exc:
         # Handler global menerjemahkan error kepemilikan sesi menjadi HTTP 403.
-        _record_endpoint_error(collector, exc, default_status_code=403)
+        _record_endpoint_error(collector, exc, exc.http_status)
         raise
     except RequestDeadlineExceeded as exc:
-        _record_endpoint_error(collector, exc, default_status_code=504)
+        _record_endpoint_error(collector, exc, exc.http_status)
         raise HTTPException(
-            status_code=504, detail="Pemrosesan melewati batas waktu. Silakan coba lagi."
+            status_code=exc.http_status,
+            detail="Pemrosesan melewati batas waktu. Silakan coba lagi.",
         ) from exc
     except (RetrievalError, OpenAIServiceError, SupabaseServiceError) as exc:
-        _record_endpoint_error(collector, exc, default_status_code=503)
+        _record_endpoint_error(collector, exc, exc.http_status)
         raise HTTPException(
-            status_code=503,
+            status_code=exc.http_status,
             detail="Layanan pendukung AI sedang tidak tersedia. Silakan coba lagi.",
             headers={"Retry-After": "5"},
         ) from exc
     except HTTPException as exc:
-        _record_endpoint_error(collector, exc)
+        _record_endpoint_error(collector, exc, exc.status_code)
         raise
-    except Exception as e:
-        logger.error(f"Endpoint /chat error: {e}")
-        _record_endpoint_error(collector, e, default_status_code=500)
+    except Exception as exc:
+        logger.error("Endpoint /chat error: {}", exc)
+        _record_endpoint_error(collector, exc, http_status=500)
         raise HTTPException(
             status_code=500, detail="Terjadi kesalahan internal. Silakan coba lagi nanti."
-        )
+        ) from exc
     finally:
         clear_current()
 
@@ -242,8 +242,7 @@ async def _run_chat_with_deadline(body: ChatRequest, mahasiswa_id: str, username
     """
 
     def process_chat():
-        if mahasiswa_id:
-            _enforce_daily_quota(body, mahasiswa_id)
+        _enforce_daily_quota(body, mahasiswa_id)
         return chat_service(
             query=body.query,
             session_id=body.session_id,
@@ -289,34 +288,23 @@ def _build_chat_response(
     )
 
 
+# Status dan sumber error untuk penolakan request; kode lain dianggap kesalahan validasi.
+_HTTP_ERROR_SOURCES = {
+    401: ("error", "authentication"),
+    403: ("error", "channel_restriction"),
+    429: ("quota_rejected", "rate_limit"),
+}
+
+
 def _record_endpoint_error(
-    collector: RequestMetricsCollector, exc: Exception, default_status_code: int = 500
+    collector: RequestMetricsCollector, exc: Exception, http_status: int
 ) -> None:
-    """Catat status error ke collector dan simpan metrik jika belum tercatat."""
-    if getattr(collector, "_persisted", False):
+    """Simpan metrik request yang gagal, kecuali chat_service sudah menyimpannya."""
+    if collector._persisted:
         return
-
+    collector.mark_error(exc, http_status)
     if isinstance(exc, HTTPException):
-        http_status = exc.status_code
-        if http_status == 429:
-            collector.status = "quota_rejected"
-            collector.error_source = "rate_limit"
-        elif http_status == 403:
-            collector.status = "error"
-            collector.error_source = "channel_restriction"
-        elif http_status == 401:
-            collector.status = "error"
-            collector.error_source = "authentication"
-        else:
-            collector.status = "error"
-            collector.error_source = "validation"
-        collector.error_type = "HTTPException"
-    else:
-        http_status = default_status_code
-        error_source, error_type = classify_exception(exc)
-        collector.status = "error"
-        collector.error_source = error_source
-        collector.error_type = error_type
-
-    collector.http_status = http_status
+        collector.status, collector.error_source = _HTTP_ERROR_SOURCES.get(
+            http_status, ("error", "validation")
+        )
     persist_metrics(collector)

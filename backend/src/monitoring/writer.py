@@ -1,82 +1,42 @@
-"""
-Persist RequestMetricsCollector ke tabel `request_metrics` di Supabase.
+"""Simpan metrik request ke Supabase.
 
-Pola sama seperti insert ke `chat_logs` yang sudah ada di
-src/services/ai_services.py: sinkron, dibungkus try/except, dan
-TIDAK PERNAH melempar exception ke pemanggil.
-
-Kegagalan menyimpan metrics tidak boleh mengganggu alur chat utama.
+Kegagalan menyimpan metrik hanya dicatat di log. Fungsi di modul ini tidak pernah
+melempar exception, supaya monitoring tidak mengganggu jawaban chatbot.
 """
 
 from __future__ import annotations
 
-from functools import lru_cache
-
 from loguru import logger
-from supabase import Client, create_client
 
-from config.settings import Settings, get_settings
+from config.settings import get_settings
+from src.database import get_supabase_client as _get_supabase_client
 from src.monitoring.context import RequestMetricsCollector, get_current
-
-# ---------------------------------------------------------------------------
-# Supabase client
-# ---------------------------------------------------------------------------
-
-
-@lru_cache(maxsize=1)
-def _get_supabase_client() -> Client:
-    """Return cached Supabase client."""
-    settings = get_settings()
-
-    return create_client(settings.supabase_url, settings.supabase_service_key)
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-def _metrics_enabled(settings: Settings) -> bool:
-    """Return apakah request metrics diaktifkan."""
-    return bool(getattr(settings, "ENABLE_REQUEST_METRICS", True))
-
-
-# ---------------------------------------------------------------------------
-# Persistence
-# ---------------------------------------------------------------------------
 
 
 def persist_metrics(collector: RequestMetricsCollector) -> None:
-    """
-    Persist collector ke tabel request_metrics.
-
-    Error sengaja ditelan agar monitoring tidak pernah memblokir
-    alur aplikasi utama.
-    """
-    if getattr(collector, "_persisted", False):
+    """Simpan satu request ke request_metrics, sekali saja per collector."""
+    settings = get_settings()
+    if collector._persisted or not settings.ENABLE_REQUEST_METRICS:
         return
 
     try:
-        settings = get_settings()
-
-        if not _metrics_enabled(settings):
-            return
-
         row = collector.to_row()
-
-        (_get_supabase_client().table("request_metrics").insert(row).execute())
+        _get_supabase_client().table("request_metrics").insert(row).execute()
         collector._persisted = True
-        if settings.ENABLE_RESEARCH_REVIEW:
-            persist_research_turn(collector, row["total_ms"])
-        persist_execution_trace(collector)
-
     except Exception as exc:
         logger.error(
-            "[metrics] Gagal menyimpan request_metrics " f"request_id={collector.request_id}: {exc}"
+            "[metrics] Gagal menyimpan request_metrics request_id={}: {}", collector.request_id, exc
         )
+        return
+
+    if settings.ENABLE_RESEARCH_REVIEW:
+        persist_research_turn(collector, row["total_ms"])
+    if settings.EVALUATION_AGENT_ENABLED:
+        persist_execution_trace(collector)
 
 
 def persist_research_turn(collector: RequestMetricsCollector, duration_ms: float) -> None:
+    """Simpan tanya-jawab website untuk ditelaah dalam penelitian."""
     if (
         collector.channel != "website"
         or not collector.mahasiswa_id
@@ -111,70 +71,24 @@ def persist_research_turn(collector: RequestMetricsCollector, duration_ms: float
 
 
 def persist_execution_trace(collector: RequestMetricsCollector) -> None:
-    """Persist detailed trace without ever interrupting the chat request."""
-    if not get_settings().EVALUATION_AGENT_ENABLED:
-        return
-    if getattr(collector, "_trace_persisted", False):
-        return
-
+    """Simpan jejak lengkap pipeline ke rag_execution_traces."""
     try:
-        (
-            _get_supabase_client()
-            .table("rag_execution_traces")
-            .upsert(collector.to_trace_row(), on_conflict="request_id")
-            .execute()
-        )
-        collector._trace_persisted = True
+        _get_supabase_client().table("rag_execution_traces").upsert(
+            collector.to_trace_row(), on_conflict="request_id"
+        ).execute()
     except Exception as exc:
         logger.error(
-            "[metrics] Gagal menyimpan rag_execution_traces "
-            f"request_id={collector.request_id}: {exc}"
+            "[metrics] Gagal menyimpan rag_execution_traces request_id={}: {}",
+            collector.request_id,
+            exc,
         )
 
 
 def persist_quota_rejection(session_id: str | None, channel: str, mahasiswa_id: str | None) -> None:
-    """
-    Persist quota rejection.
-
-    Jalur A:
-        collector aktif -> update collector -> persist.
-
-    Jalur B:
-        tidak ada collector aktif -> buat collector minimal -> persist.
-    """
-    collector = get_current()
-
-    # ---------------------------------------------------------------------
-    # Jalur A: collector aktif
-    # ---------------------------------------------------------------------
-    if collector is not None:
-        collector.status = "quota_rejected"
-        collector.http_status = 429
-        persist_metrics(collector)
-        return
-
-    # ---------------------------------------------------------------------
-    # Jalur B: collector belum tersedia
-    # ---------------------------------------------------------------------
-    try:
-        settings = get_settings()
-
-        if not _metrics_enabled(settings):
-            return
-
-        fallback_collector = RequestMetricsCollector(
-            session_id=session_id,
-            channel=channel,
-            mahasiswa_id=mahasiswa_id,
-            status="quota_rejected",
-            http_status=429,
-        )
-
-        row = fallback_collector.to_row()
-
-        (_get_supabase_client().table("request_metrics").insert(row).execute())
-
-    except Exception as exc:
-        logger.error(
-            "[metrics] Gagal mencatat quota rejection " f"untuk session {session_id}: {exc}"
-        )
+    """Catat pertanyaan yang ditolak karena kuota harian habis."""
+    collector = get_current() or RequestMetricsCollector(
+        session_id=session_id, channel=channel, mahasiswa_id=mahasiswa_id
+    )
+    collector.status = "quota_rejected"
+    collector.http_status = 429
+    persist_metrics(collector)

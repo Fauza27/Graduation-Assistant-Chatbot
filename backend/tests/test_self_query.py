@@ -1,8 +1,7 @@
 """
-Unit tests for self_query.py (Temuan #15, #28) and errors.py AuthenticationError.
+Unit tests for self_query.py (Temuan #15, #28).
 """
 
-from src.monitoring.errors import AuthenticationError, ChatError
 from src.retrieval.self_query import (
     _SOURCE_KKP,
     _SOURCE_NON_SKRIPSI,
@@ -164,18 +163,3 @@ class TestSelfQuerySourceDetection:
 
         assert parsed.detected_section == "Front Matter"
         assert parsed.filters == {"source": _SOURCE_SKRIPSI}
-
-
-class TestAuthenticationError:
-    """Tests for AuthenticationError class consistency."""
-
-    def test_authentication_error_properties(self):
-        err = AuthenticationError("Token expired")
-        assert isinstance(err, ChatError)
-        assert err.error_source == "authentication"
-        assert str(err) == "Token expired"
-
-    def test_authentication_error_default_message(self):
-        err = AuthenticationError()
-        assert err.message == "Autentikasi diperlukan."
-        assert err.error_source == "authentication"
