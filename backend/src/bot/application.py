@@ -1,3 +1,5 @@
+"""Penyusunan dan siklus hidup aplikasi bot Telegram."""
+
 from contextlib import suppress
 
 from loguru import logger

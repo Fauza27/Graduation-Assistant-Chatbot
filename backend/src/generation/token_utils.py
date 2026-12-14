@@ -1,3 +1,5 @@
+"""Perhitungan dan pemotongan token teks sesuai tokenizer model."""
+
 from functools import lru_cache
 
 import tiktoken

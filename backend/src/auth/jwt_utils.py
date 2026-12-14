@@ -1,3 +1,5 @@
+"""Pembuatan dan pembacaan token akses JWT aplikasi."""
+
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any

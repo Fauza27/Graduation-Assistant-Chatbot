@@ -1,3 +1,5 @@
+"""Endpoint chat AI: memvalidasi masukan, memeriksa login dan kuota, lalu memanggil layanan RAG."""
+
 import re
 import unicodedata
 from typing import Literal

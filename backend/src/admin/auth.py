@@ -1,3 +1,5 @@
+"""Autentikasi admin: memeriksa kata sandi bcrypt dan menerbitkan token akses."""
+
 import bcrypt
 from fastapi import Header
 from loguru import logger

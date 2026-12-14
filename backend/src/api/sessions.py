@@ -1,3 +1,5 @@
+"""Endpoint untuk mendaftar, membaca, dan menghapus sesi percakapan milik mahasiswa."""
+
 from fastapi import APIRouter, Depends, Header, HTTPException
 from loguru import logger
 

@@ -1,3 +1,5 @@
+"""Verifikasi ID token Google Sign-In untuk login mahasiswa."""
+
 from typing import Any
 
 from google.auth.transport import requests

@@ -1,3 +1,5 @@
+"""Ringkasan percakapan untuk memadatkan memori sebelum dikirim ke LLM."""
+
 from __future__ import annotations
 
 from functools import lru_cache

@@ -1,3 +1,5 @@
+"""Handler pesan Telegram: meneruskan pertanyaan mahasiswa ke pipeline RAG."""
+
 import asyncio
 import html
 from contextlib import suppress
