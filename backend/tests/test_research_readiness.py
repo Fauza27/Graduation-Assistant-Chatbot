@@ -201,7 +201,6 @@ def test_failed_session_save_is_not_reported_as_a_successful_chat(monkeypatch):
         assert collector.error_source == "supabase"
         assert collector.http_status == 503
         assert memory.is_empty
-        store.log_chat_interaction.assert_not_called()
     finally:
         clear_current()
 

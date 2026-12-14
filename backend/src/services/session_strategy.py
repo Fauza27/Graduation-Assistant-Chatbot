@@ -60,10 +60,6 @@ class SessionStore(ABC):
     ) -> dict[str, Any] | None:
         """Isi percakapan satu sesi; None bila tidak ada atau bukan miliknya."""
 
-    def log_chat_interaction(self, user_id: str, username: str, question: str, answer: str) -> None:
-        """Catat tanya-jawab ke chat_logs; tanpa basis data, tidak melakukan apa-apa."""
-        return None
-
 
 @dataclass
 class SessionEntry:

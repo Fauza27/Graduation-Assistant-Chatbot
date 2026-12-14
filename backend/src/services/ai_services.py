@@ -195,7 +195,7 @@ def _run_chat_steps(
     if collector._response_abandoned.is_set():
         raise RequestDeadlineExceeded("Respons terlambat setelah permintaan berakhir")
 
-    # Langkah 3: simpan percakapan ke memory, database, dan chat_logs
+    # Langkah 3: simpan percakapan ke memory dan database
     _persist_conversation(
         session_id=session_id,
         memory=memory,
@@ -204,8 +204,6 @@ def _run_chat_steps(
         sources_list=sources_list,
         channel=channel,
         mahasiswa_id=mahasiswa_id,
-        username=username,
-        question=question,
     )
 
     logger.info("[session={}] Total process time [⏱️ {:.2f}s]", session_id, time.time() - t_start)
@@ -412,10 +410,8 @@ def _persist_conversation(
     sources_list: list[dict],
     channel: str,
     mahasiswa_id: str | None,
-    username: str,
-    question: str,
 ) -> None:
-    """Save assistant turn to memory and log interaction."""
+    """Save assistant turn to memory."""
     if retrieval_docs:
         memory.add_assistant_turn(
             content=answer,
@@ -429,12 +425,6 @@ def _persist_conversation(
 
     with stage("db_save"):
         _save_memory_if_needed(session_id, memory, channel=channel, mahasiswa_id=mahasiswa_id)
-        get_session_store_strategy().log_chat_interaction(
-            user_id=str(mahasiswa_id or session_id),
-            username=username,
-            question=question,
-            answer=answer,
-        )
 
 
 def _compact_memory_if_needed(memory: ConversationMemory) -> None:

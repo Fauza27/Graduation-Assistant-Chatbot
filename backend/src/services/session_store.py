@@ -263,15 +263,6 @@ class DatabaseSessionStore(SessionStore):
         database_stats = result.data[0] if result.data else {}
         return {"storage_type": "database", **database_stats, **self._cache.stats()}
 
-    def log_chat_interaction(self, user_id: str, username: str, question: str, answer: str) -> None:
-        """Simpan ke chat_logs; kegagalannya tidak mengganggu percakapan."""
-        try:
-            self._supabase.table("chat_logs").insert(
-                {"user_id": user_id, "username": username, "question": question, "answer": answer}
-            ).execute()
-        except Exception as exc:
-            logger.error("Gagal menyimpan log chat untuk user {}: {}", user_id, exc)
-
 
 def _now() -> str:
     """Waktu sekarang (UTC) dalam format ISO 8601."""
