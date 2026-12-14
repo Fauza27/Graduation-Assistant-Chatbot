@@ -99,8 +99,7 @@ class TestAIServices:
         mock_generator = Mock()
         mock_generator.generate.return_value = {
             "answer": "Syarat KKP adalah minimal 100 SKS.",
-            "prompt_tokens": 100,
-            "completion_tokens": 20,
+            "sources": [{"title": "Panduan KKP"}],
         }
         mock_get_rag_generator.return_value = mock_generator
 

@@ -25,7 +25,9 @@ def test_generator_uses_current_document_and_calls_llm(monkeypatch, limit):
     )
     monkeypatch.setattr(chain, "get_llm", lambda: llm)
 
-    result = chain.RAGGenerator().generate("Berapa lampiran yang diperlukan?", context, [])
+    result = chain.RAGGenerator().generate(
+        "Berapa lampiran yang diperlukan?", [{"content": context}]
+    )
 
     llm.invoke.assert_called_once()
     messages = llm.invoke.call_args.args[0]
@@ -46,7 +48,9 @@ def test_previously_guarded_question_is_still_sent_to_generator(monkeypatch):
         "[Sumber: Buku Panduan PI]\nJumlah referensi minimal 15 dan 80% "
         "merupakan ketentuan yang telah dicabut oleh dokumen revisi."
     )
-    result = chain.RAGGenerator().generate("Sumber PI harus dari buku atau jurnal?", context, [])
+    result = chain.RAGGenerator().generate(
+        "Sumber PI harus dari buku atau jurnal?", [{"content": context}]
+    )
     llm.invoke.assert_called_once()
     assert result["answer"] == answer
 

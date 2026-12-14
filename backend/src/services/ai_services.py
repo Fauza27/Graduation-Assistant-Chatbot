@@ -39,13 +39,14 @@ from src.retrieval.parent_child import get_parent_child_fetcher
 from src.retrieval.pipeline import run_retrieval
 from src.retrieval.query_planner import TA_GUIDE_FOLLOW_UP, QueryPlan, build_query_plan
 from src.retrieval.reranker import CrossEncoderReranker
-from src.retrieval.source_utils import detect_panduan_type, pdf_page_indices, printed_page_labels
+from src.retrieval.source_utils import detect_panduan_type
 from src.security.content_safety import text_for_log
 from src.services.retrieval_cache import RevisionedRetrievalCache
 from src.services.session_strategy import SessionAccessError, SessionStore, create_session_store
 
 retrieval_cache = RevisionedRetrievalCache()
 
+# Data monitoring yang ikut disimpan di cache, supaya request dari cache tetap lengkap metriknya.
 _RETRIEVAL_METRIC_FIELDS = (
     "domain_detected",
     "is_no_relevant_doc",
@@ -359,36 +360,18 @@ def _get_retrieval_documents(plan: QueryPlan, collector: Any) -> list[dict]:
             rerank_query=plan.rerank_query,
             search_queries=plan.search_queries,
         )
-    retrieval_docs = retrieval.parent_documents if not retrieval.is_empty else []
+    retrieval_docs = retrieval.parent_documents
 
     retrieval_cache.store_if_current(
         revision,
         plan.cache_key,
         plan.rerank_query,
         retrieval_docs,
-        _snapshot_retrieval_metrics(collector, len(retrieval_docs)),
+        {field: getattr(collector, field) for field in _RETRIEVAL_METRIC_FIELDS},
     )
     set_field(cache_hit=False)
 
     return retrieval_docs
-
-
-def _snapshot_retrieval_metrics(collector: Any, document_count: int) -> dict[str, Any]:
-    """Copy retrieval monitoring data needed to restore a cache hit."""
-    defaults = {
-        "domain_detected": "UNKNOWN",
-        "is_no_relevant_doc": False,
-        "num_docs_after_rerank": document_count,
-        "top_cross_encoder_score": None,
-        "avg_cross_encoder_score": None,
-        "retrieved_parent_ids": [],
-        "retrieval_detail": [],
-        "self_query_results": [],
-        "search_candidates": [],
-        "parent_candidates": [],
-        "reranked_candidates": [],
-    }
-    return {field: getattr(collector, field, defaults[field]) for field in _RETRIEVAL_METRIC_FIELDS}
 
 
 def _generate_answer(
@@ -414,33 +397,10 @@ def _generate_answer(
     except Exception as exc:
         raise OpenAIServiceError("Layanan pembuat jawaban tidak tersedia") from exc
 
-    elapsed = time.perf_counter() - started_at
-    logger.info("[session={}] Generation time [⏱️ {:.2f}s]", session_id, elapsed)
-    return {
-        "answer": result.get("answer", ""),
-        "sources": _build_sources(result.get("sources", retrieval_docs)),
-    }
-
-
-def _build_sources(documents: list[dict]) -> list[dict[str, Any]]:
-    """Return the compact source metadata exposed by the chat API."""
-    return [
-        {
-            "section": document.get("section", ""),
-            "title": document.get("title", ""),
-            "parent_id": document.get("parent_id", ""),
-            "domain": document.get("domain", ""),
-            "source": document.get("source", ""),
-            "score": document.get(
-                "cross_encoder_score",
-                document.get("relevance_score", document.get("best_child_score", 0.0)),
-            ),
-            "score_source": document.get("score_source", "cross_encoder"),
-            "pages": printed_page_labels(document),
-            "pdf_pages": pdf_page_indices(printed_page_labels(document)),
-        }
-        for document in documents[:3]
-    ]
+    logger.info(
+        "[session={}] Generation time [⏱️ {:.2f}s]", session_id, time.perf_counter() - started_at
+    )
+    return result
 
 
 def _persist_conversation(
@@ -560,30 +520,20 @@ def _generic_error_result(collector: Any, exc: Exception) -> dict[str, Any]:
 
 
 def preload_models() -> None:
-    """
-    Pre-warm the models used in the RAG pipeline to avoid cold-start delays.
-    Memanggil warmup() via cached factory functions supaya instance yang
-    di-warm adalah instance yang sama yang dipakai saat runtime.
+    """Muat model di awal supaya pertanyaan pertama tidak menunggu cold start.
+
+    Komponen diambil lewat fungsi ber-cache, jadi instance yang dipanaskan sama
+    dengan yang dipakai saat menjawab pertanyaan.
     """
     logger.info("Pre-warming AI models...")
-
-    t0 = time.time()
+    started_at = time.perf_counter()
     try:
-        # Cross-encoder tidak perlu dimuat saat ablation tanpa reranking.
+        # Cross-encoder hanya dimuat bila reranking diaktifkan.
         if get_settings().reranker_enabled:
-            logger.info("Pre-warming: CrossEncoder")
             CrossEncoderReranker().warmup()
-
-        # 2. Preload Embedding Model — via cached singleton
-        logger.info("Pre-warming: Embedding Model")
         get_hybrid_searcher().warmup()
-
-        # 3. Pastikan ParentChildFetcher juga diinisialisasi sekarang
-        # (tidak perlu warmup, tapi cached init menghindari cold-start pertama kali)
         get_parent_child_fetcher()
-
-        t1 = time.time()
-        logger.info("✅ AI models pre-warmed successfully in {:.2f}s", t1 - t0)
+        logger.info("AI models pre-warmed in {:.2f}s", time.perf_counter() - started_at)
     except Exception as exc:
         logger.error("Failed to pre-warm models: {}", exc)
 

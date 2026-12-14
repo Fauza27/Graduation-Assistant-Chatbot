@@ -12,11 +12,8 @@ Penggunaan:
 from __future__ import annotations
 
 import argparse
-import itertools
 import os
 import sys
-import threading
-import time
 import uuid
 from pathlib import Path
 
@@ -38,81 +35,7 @@ DATASET_FILES: dict[str, tuple[str, str]] = {
     ),
 }
 
-DATASET_GROUPS: dict[str, list[str]] = {
-    "both": ["pi", "kkp"],
-    "skripsi_only": ["skripsi"],
-    "non_skripsi_only": ["non_skripsi"],
-    "skripsi_group": ["skripsi", "non_skripsi"],
-    "all": list(DATASET_FILES.keys()),
-}
-
-
-class Spinner:
-    """Menampilkan animasi loading sederhana di terminal."""
-
-    FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
-
-    def __init__(self, message="Sedang mencari jawaban...", delay=0.1):
-        self.message = message
-        self.delay = delay
-
-        # Mengambil frame secara berulang: ⠋ → ⠙ → ⠹ → ... → ⠏ → ⠋ → ...
-        self.frames = itertools.cycle(self.FRAMES)
-
-        # Menandakan apakah spinner masih berjalan
-        self.running = False
-
-        # Thread yang menjalankan animasi
-        self.thread = None
-
-        # Digunakan agar thread tidak menulis ke terminal bersamaan
-        self.lock = threading.Lock()
-
-    def __enter__(self):
-        """Dipanggil ketika masuk ke blok 'with'."""
-
-        self.running = True
-
-        self.thread = threading.Thread(target=self.run)
-
-        self.thread.start()
-
-        return self
-
-    def run(self):
-        """Menjalankan animasi spinner."""
-
-        while self.running:
-            self.show_frame()
-            time.sleep(self.delay)
-
-    def show_frame(self):
-        """Menampilkan satu frame spinner."""
-
-        frame = next(self.frames)
-
-        with self.lock:
-            sys.stdout.write(f"\r{frame} {self.message}")
-            sys.stdout.flush()
-
-    def __exit__(self, exc_type, exc_value, traceback):
-        """Dipanggil ketika keluar dari blok 'with'."""
-
-        self.running = False
-
-        if self.thread is not None:
-            self.thread.join()
-
-        self.clear()
-
-    def clear(self):
-        """Menghapus spinner dari terminal."""
-
-        with self.lock:
-            spaces = " " * (len(self.message) + 2)
-
-            sys.stdout.write("\r" + spaces + "\r")
-            sys.stdout.flush()
+DATASET_GROUPS: dict[str, list[str]] = {"both": ["pi", "kkp"], "all": list(DATASET_FILES)}
 
 
 def main() -> None:
@@ -175,7 +98,7 @@ Contoh penggunaan:
 
     parser.add_argument(
         "--dataset",
-        choices=["pi", "kkp", "skripsi", "non_skripsi", "both", "all"],
+        choices=[*DATASET_FILES, *DATASET_GROUPS],
         default="all",
         help="Dataset untuk --ingest/--evaluate/--evaluate-no-gt: pi, kkp, skripsi, non_skripsi, both, atau all",
     )
@@ -304,7 +227,7 @@ def _handle_question(question: str, debug: bool) -> None:
 def run_rag_pipeline(question: str, debug: bool = False) -> dict:
     """Jalankan pipeline RAG lengkap: retrieval (self-query -> hybrid search ->
     parent fetch -> rerank) lalu generation (prompt engineering -> LLM)."""
-    from src.generation.chain import format_context, generate_answer
+    from src.generation.chain import format_context, get_rag_generator
     from src.retrieval.pipeline import run_retrieval
 
     logger.info(SEPARATOR)
@@ -314,18 +237,19 @@ def run_rag_pipeline(question: str, debug: bool = False) -> dict:
     retrieval = run_retrieval(query=question)
     reranked_parents = retrieval.parent_documents
 
-    metadata: dict = {}
-    metadata["retrieval"] = {
-        "num_parents": retrieval.num_docs,
-        "parents": [
-            {
-                "parent_id": p.get("parent_id", ""),
-                "title": p.get("title", ""),
-                "ce_score": round(p.get("cross_encoder_score", 0), 4),
-                "matched_children": p.get("matched_children", []),
-            }
-            for p in reranked_parents
-        ],
+    metadata: dict = {
+        "retrieval": {
+            "num_parents": retrieval.num_docs,
+            "parents": [
+                {
+                    "parent_id": p.get("parent_id", ""),
+                    "title": p.get("title", ""),
+                    "ce_score": round(p.get("cross_encoder_score", 0), 4),
+                    "matched_children": p.get("matched_children", []),
+                }
+                for p in reranked_parents
+            ],
+        }
     }
 
     if debug:
@@ -358,7 +282,7 @@ def run_rag_pipeline(question: str, debug: bool = False) -> dict:
         logger.debug(f"  Context length: {len(context_str)} chars")
         logger.debug(f"  Num context docs: {len(contexts_list)}")
 
-    answer = generate_answer(question=question, context=context_str)
+    answer = get_rag_generator().generate(question, retrieval.parent_documents)["answer"]
 
     metadata["generation"] = {"context_length": len(context_str), "answer_length": len(answer)}
 
@@ -367,8 +291,11 @@ def run_rag_pipeline(question: str, debug: bool = False) -> dict:
 
 def run_interactive(debug: bool = False) -> None:
     """Mode CLI interaktif dengan sesi chat yang mempertahankan histori percakapan."""
+    from rich.console import Console  # ada di requirements-dev.txt; hanya dipakai mode CLI
+
     from src.services.ai_services import chat
 
+    console = Console()
     print("\n" + SEPARATOR)
     print("Chatbot Panduan KKP/PI/TA")
     print("STMIK Widya Cipta Dharma")
@@ -392,7 +319,7 @@ def run_interactive(debug: bool = False) -> None:
             break
 
         try:
-            with Spinner("Sedang mencari jawaban..."):
+            with console.status("Sedang mencari jawaban..."):
                 result = chat(question, session_id=session_id, username="cli_user", channel="cli")
             _print_answer(result.get("answer", ""), result.get("num_docs", 0))
         except Exception as e:

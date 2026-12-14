@@ -8,7 +8,7 @@ from loguru import logger
 from supabase import Client, create_client
 
 from config.settings import get_settings
-from src.generation.memory import ConversationMemory, create_conversation_memory, get_memory_config
+from src.generation.memory import ConversationMemory, create_conversation_memory
 from src.services.session_strategy import (
     SessionAccessError,
     verify_new_session_id,
@@ -193,7 +193,7 @@ class DatabaseSessionStore:
         if not turns:
             return (create_conversation_memory(), _OwnerLookup(True, owner_id))
 
-        memory = ConversationMemory.from_dict(turns, **get_memory_config())
+        memory = create_conversation_memory(turns)
 
         return memory, _OwnerLookup(True, owner_id)
 
