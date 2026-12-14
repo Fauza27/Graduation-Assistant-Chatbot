@@ -8,7 +8,6 @@ from pathlib import Path
 from config.settings import get_settings
 from src.retrieval.reranker import DEFAULT_MAX_CONTENT_CHARS
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SETTING_NAMES = (
     "llm_model",

@@ -1,5 +1,5 @@
-from unittest.mock import Mock, patch
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from langchain_core.documents import Document
 

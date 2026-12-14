@@ -257,7 +257,7 @@ class ConversationMemory:
         max_history_tokens: int = 2500,
         min_recent_turns: int = 2,
         summary_max_tokens: int = 500,
-    ) -> "ConversationMemory":
+    ) -> ConversationMemory:
         summary = ""
         if isinstance(data, dict):
             summary = str(data.get("summary", ""))

@@ -13,11 +13,10 @@ Berbeda dari quota mahasiswa yang berbasis daily limit, ini menggunakan
 sliding window untuk deteksi abuse cepat.
 """
 
-import time
 import threading
+import time
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Dict
 
 from loguru import logger
 
@@ -55,9 +54,9 @@ class AdminRateLimiter:
         self.lockout_duration = lockout_duration
 
         # Thread-safe storage
-        self._username_attempts: Dict[str, list[LoginAttempt]] = defaultdict(list)
-        self._ip_attempts: Dict[str, list[LoginAttempt]] = defaultdict(list)
-        self._lockouts: Dict[str, float] = {}  # username/ip -> lockout_until_timestamp
+        self._username_attempts: dict[str, list[LoginAttempt]] = defaultdict(list)
+        self._ip_attempts: dict[str, list[LoginAttempt]] = defaultdict(list)
+        self._lockouts: dict[str, float] = {}  # username/ip -> lockout_until_timestamp
         self._lock = threading.RLock()
 
         logger.info(
@@ -179,7 +178,7 @@ class AdminRateLimiter:
                     f"(attempt {username_failures}/{self.max_attempts_per_username})"
                 )
 
-    def get_stats(self) -> Dict[str, any]:
+    def get_stats(self) -> dict[str, any]:
         """Get current rate limiter statistics."""
         now = time.time()
 
@@ -258,6 +257,6 @@ def extract_client_ip(request) -> str:
     return client_ip(request)
 
 
-def get_admin_rate_limiter_stats() -> Dict[str, any]:
+def get_admin_rate_limiter_stats() -> dict[str, any]:
     """Get admin rate limiter statistics."""
     return _admin_rate_limiter.get_stats()

@@ -15,11 +15,8 @@ from __future__ import annotations
 import httpx
 
 from config.settings import get_settings
-
-from src.monitoring.context import add_retry
-from src.monitoring.context import set_field
+from src.monitoring.context import add_retry, set_field
 from src.monitoring.tracing import add_current_span_attribute
-
 
 _RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 

@@ -1,9 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
-from pydantic import Field, field_validator, model_validator
+from typing import Literal
+
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import ValidationInfo
-from typing import Optional, Literal
 
 
 def _find_env_file() -> str:
@@ -101,9 +101,7 @@ class Settings(BaseSettings):
     MAX_CONTEXT_TOKENS: int = Field(default=12000, ge=1000, le=100000)
 
     # Hugging Face (Optional)
-    hf_token: Optional[str] = Field(
-        default=None, description="Hugging Face token for private models"
-    )
+    hf_token: str | None = Field(default=None, description="Hugging Face token for private models")
 
     # Telegram Bot Configuration
     TELEGRAM_BOT_TOKEN: str = Field(..., description="Telegram bot token")
@@ -134,7 +132,7 @@ class Settings(BaseSettings):
     REFRESH_COOKIE_NAME: str = Field(default="refresh_token")
     ADMIN_REFRESH_COOKIE_NAME: str = Field(default="admin_refresh_token")
     REFRESH_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = Field(default="lax")
-    REFRESH_COOKIE_DOMAIN: Optional[str] = Field(default=None)
+    REFRESH_COOKIE_DOMAIN: str | None = Field(default=None)
     GOOGLE_CLIENT_ID: str = Field(default="", description="Google OAuth Client ID")
 
     # Performance Settings
@@ -175,8 +173,8 @@ class Settings(BaseSettings):
     # tersedia di process dan tidak dikirim ke layanan eksternal.
     OTEL_ENABLED: bool = Field(default=False)
     OTEL_SERVICE_NAME: str = Field(default="graduation-assistant-backend")
-    OTEL_EXPORTER_OTLP_ENDPOINT: Optional[str] = Field(default=None)
-    OTEL_EXPORTER_OTLP_HEADERS: Optional[str] = Field(default=None)
+    OTEL_EXPORTER_OTLP_ENDPOINT: str | None = Field(default=None)
+    OTEL_EXPORTER_OTLP_HEADERS: str | None = Field(default=None)
 
     @field_validator("bm25_weight", "dense_weight")
     @classmethod

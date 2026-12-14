@@ -4,7 +4,7 @@ Mutation functions are re-exported for the existing admin API.
 """
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from supabase import Client
 
@@ -70,7 +70,7 @@ class Document:
     chapters: list[DocumentSection]
 
 
-def list_knowledge_tree_readable(supabase: Client) -> Dict[str, Any]:
+def list_knowledge_tree_readable(supabase: Client) -> dict[str, Any]:
     """
     Build complete knowledge tree with maximum readability.
 
@@ -110,7 +110,7 @@ def list_knowledge_tree_readable(supabase: Client) -> Dict[str, Any]:
 # === MAIN FUNCTIONS ===
 
 
-def get_knowledge_tree_data(supabase: Client) -> Tuple[List[Dict], List[Dict]]:
+def get_knowledge_tree_data(supabase: Client) -> tuple[list[dict], list[dict]]:
     """
     Fetch raw data from database for knowledge tree construction.
 
@@ -142,7 +142,7 @@ def get_knowledge_tree_data(supabase: Client) -> Tuple[List[Dict], List[Dict]]:
     return parents_data, children_data
 
 
-def build_parent_source_mapping(children_data: List[Dict]) -> Dict[str, str]:
+def build_parent_source_mapping(children_data: list[dict]) -> dict[str, str]:
     """
     Create mapping from parent_id to source document.
 
@@ -162,7 +162,7 @@ def build_parent_source_mapping(children_data: List[Dict]) -> Dict[str, str]:
     return parent_to_source
 
 
-def group_children_by_parent(children_data: List[Dict]) -> Dict[str, List[Dict]]:
+def group_children_by_parent(children_data: list[dict]) -> dict[str, list[dict]]:
     """
     Group child documents by their parent_id for easier lookup.
     Applies smart sorting to pages within each child.
@@ -203,10 +203,10 @@ def group_children_by_parent(children_data: List[Dict]) -> Dict[str, List[Dict]]
 
 
 def organize_documents_by_domain_and_source(
-    parents_data: List[Dict],
-    parent_to_source: Dict[str, str],
-    children_by_parent: Dict[str, List[Dict]],
-) -> Dict[Tuple[str, str], Dict[str, List[ParentChunk]]]:
+    parents_data: list[dict],
+    parent_to_source: dict[str, str],
+    children_by_parent: dict[str, list[dict]],
+) -> dict[tuple[str, str], dict[str, list[ParentChunk]]]:
     """
     Organize all documents by (domain, source) and then by section.
 
@@ -269,8 +269,8 @@ def calculate_last_updated_time(
 
 
 def format_knowledge_tree_response(
-    documents_tree: Dict[Tuple[str, str], Dict[str, List[ParentChunk]]], summary: ChunkSummary
-) -> Dict[str, Any]:
+    documents_tree: dict[tuple[str, str], dict[str, list[ParentChunk]]], summary: ChunkSummary
+) -> dict[str, Any]:
     """
     Convert internal tree structure to API response format.
     """
@@ -311,7 +311,7 @@ def format_knowledge_tree_response(
     }
 
 
-def get_chunk_detail_readable(child_id: str, supabase: Client) -> Dict[str, Any]:
+def get_chunk_detail_readable(child_id: str, supabase: Client) -> dict[str, Any]:
     """
     Get complete details for a single chunk with clear error handling.
 
@@ -397,7 +397,7 @@ def format_pages_for_frontend(pages: Any) -> str:
     return str(pages)
 
 
-def get_chunk_edit_status(child_id: str, supabase: Client) -> Optional[Dict[str, Any]]:
+def get_chunk_edit_status(child_id: str, supabase: Client) -> dict[str, Any] | None:
     """
     Get the latest edit/reembedding status for a chunk.
 

@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+
 from loguru import logger
 
 
@@ -8,7 +9,7 @@ def load_child_chunks(path: str | Path) -> list[dict]:
     if not path.exists():
         raise FileNotFoundError(f"Child chunks file not found: {path}")
 
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
 
     if not isinstance(data, list):
@@ -36,7 +37,7 @@ def load_parent_chunks(path: str | Path) -> list[dict]:
     if not path.exists():
         raise FileNotFoundError(f"Parent chunks file not found: {path}")
 
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
 
     if not isinstance(data, list):

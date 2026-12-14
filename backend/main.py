@@ -12,15 +12,16 @@ Penggunaan:
 from __future__ import annotations
 
 import argparse
+import itertools
 import os
 import sys
 import threading
-import itertools
 import time
 import uuid
 from pathlib import Path
-from loguru import logger
+
 import uvicorn
+from loguru import logger
 
 from config.settings import get_settings
 
@@ -242,7 +243,7 @@ def _ingest_dataset(name: str, run_ingestion) -> None:
 
 def run_eval(dataset: str = "pi") -> None:
     """Evaluasi RAG pipeline dengan RAGAS (menggunakan ground truth)."""
-    from src.evaluation.ragas_eval import run_evaluation, EVAL_QUESTIONS_PI, EVAL_QUESTIONS_KKP
+    from src.evaluation.ragas_eval import EVAL_QUESTIONS_KKP, EVAL_QUESTIONS_PI, run_evaluation
 
     eval_question_map = {
         "pi": EVAL_QUESTIONS_PI,
@@ -303,8 +304,8 @@ def _handle_question(question: str, debug: bool) -> None:
 def run_rag_pipeline(question: str, debug: bool = False) -> dict:
     """Jalankan pipeline RAG lengkap: retrieval (self-query -> hybrid search ->
     parent fetch -> rerank) lalu generation (prompt engineering -> LLM)."""
-    from src.retrieval.pipeline import run_retrieval
     from src.generation.chain import format_context, generate_answer
+    from src.retrieval.pipeline import run_retrieval
 
     logger.info(SEPARATOR)
     logger.info("TAHAP 1-4: Self-Query -> Hybrid Search -> Parent Fetch -> Rerank")

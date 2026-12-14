@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from src.monitoring.errors import SupabaseServiceError
-from src.services.quota_service import check_and_update_quota, _get_current_date
+from src.services.quota_service import _get_current_date, check_and_update_quota
 
 
 class TestQuotaService:

@@ -12,7 +12,6 @@ from src.monitoring.context import get_current
 from src.monitoring.pricing import calculate_llm_cost
 from src.services.chat_model import create_chat_model
 
-
 SUMMARY_SYSTEM_PROMPT = """
 Anda merangkum percakapan chatbot akademik dalam bahasa Indonesia.
 Pertahankan topik, pertanyaan, jawaban yang sudah diberikan, preferensi atau

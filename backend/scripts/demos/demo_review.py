@@ -3,12 +3,11 @@ Demo: Review otomatis naskah .docx mahasiswa
 Bukti bahwa python-docx bisa membaca format, struktur, dan konten file Word.
 """
 
-from docx import Document
-from docx.shared import Pt, Cm, Inches
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from collections import Counter, defaultdict
 import re
+from collections import Counter
 from pathlib import Path
+
+from docx import Document
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DOCX_PATH = PROJECT_ROOT / "naskah PI" / "PI_Muhammad_Fauza_REVISED.docx"

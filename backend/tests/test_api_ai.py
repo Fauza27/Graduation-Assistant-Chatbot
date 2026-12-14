@@ -3,12 +3,13 @@ Unit tests for backend/src/api/ai.py.
 Covers validation, Unicode sanitization, error propagation, metrics persistence, and context cleanup.
 """
 
-import pytest
 from unittest.mock import Mock, patch
+
+import pytest
 from fastapi import HTTPException, Request
 
-from src.api.ai import sanitize_input, validate_session_id, ChatRequest, ChatResponse, chat_endpoint
-from src.monitoring.context import get_current, clear_current
+from src.api.ai import ChatRequest, ChatResponse, chat_endpoint, sanitize_input, validate_session_id
+from src.monitoring.context import clear_current, get_current
 from src.monitoring.errors import SessionAccessError
 
 

@@ -1,8 +1,9 @@
-import jwt
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import jwt
 from fastapi import HTTPException, status
-from typing import Dict, Any
 
 from config.settings import get_settings
 
@@ -25,7 +26,7 @@ def create_access_token(data: dict) -> str:
     return encoded_jwt
 
 
-def verify_access_token(token: str) -> Dict[str, Any]:
+def verify_access_token(token: str) -> dict[str, Any]:
     """
     Verify and decode JWT access token.
     Raises HTTPException if invalid or expired.

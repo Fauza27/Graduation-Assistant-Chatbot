@@ -4,7 +4,8 @@ Tests verify_session_owner() across all 5 key access scenarios.
 """
 
 import pytest
-from src.monitoring.errors import SessionAccessError, ChatError
+
+from src.monitoring.errors import ChatError, SessionAccessError
 from src.services.session_strategy import InMemorySessionStrategy, verify_session_owner
 
 

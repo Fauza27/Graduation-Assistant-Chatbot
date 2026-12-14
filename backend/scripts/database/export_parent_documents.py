@@ -6,14 +6,15 @@ Tidak termasuk kolom: content, created_at, updated_at
 
 import csv
 import sys
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
 
 # Add the project root to Python path
 project_root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(project_root))
 
-from supabase import create_client, Client
+from supabase import Client, create_client
+
 from config.settings import get_settings
 
 
@@ -98,7 +99,7 @@ def main():
     csv_file = export_to_csv(data, columns)
 
     if csv_file:
-        print(f"\n✅ Export selesai!")
+        print("\n✅ Export selesai!")
         print(f"📁 File tersimpan di: {csv_file}")
         print(f"📊 Total records: {len(data)}")
         print(f"📋 Kolom yang diekspor: {', '.join(columns)}")

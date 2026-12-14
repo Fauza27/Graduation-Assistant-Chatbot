@@ -22,11 +22,11 @@ from src.monitoring.errors import (
     SupabaseServiceError,
     classify_exception,
 )
+from src.monitoring.tracing import current_trace_id, trace_span
 from src.monitoring.writer import persist_metrics, persist_quota_rejection
 from src.services.ai_services import chat as chat_service
 from src.services.quota_service import check_and_update_quota
 from src.services.request_guard import RequestDeadlineExceeded, run_with_deadline
-from src.monitoring.tracing import current_trace_id, trace_span
 
 router = APIRouter(prefix="/ai", tags=["AI Chatbot"])
 settings = get_settings()

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import functools
 import time
-from typing import Any, Dict, Optional
+from typing import Any
 
 from loguru import logger
 
@@ -33,19 +33,19 @@ from src.monitoring.context import (
 )
 from src.monitoring.errors import (
     OpenAIServiceError,
-    RetrievalError,
     RequestDeadlineExceeded,
+    RetrievalError,
     SupabaseServiceError,
     classify_exception,
 )
 from src.monitoring.pipeline_snapshot import capture_pipeline_snapshot
+from src.monitoring.tracing import trace_span
 from src.monitoring.writer import persist_metrics
-from src.services.retrieval_cache import RevisionedRetrievalCache
 from src.retrieval.query_planner import TA_GUIDE_FOLLOW_UP, QueryPlan, build_query_plan
 from src.retrieval.source_utils import detect_panduan_type, pdf_page_indices, printed_page_labels
-from src.services.session_strategy import SessionStore, create_session_store, SessionAccessError
 from src.security.content_safety import text_for_log
-from src.monitoring.tracing import trace_span
+from src.services.retrieval_cache import RevisionedRetrievalCache
+from src.services.session_strategy import SessionAccessError, SessionStore, create_session_store
 
 retrieval_cache = RevisionedRetrievalCache()
 
@@ -69,8 +69,8 @@ def chat(
     session_id: str,
     username: str,
     channel: str = "telegram",
-    mahasiswa_id: Optional[str] = None,
-) -> Dict[str, Any]:
+    mahasiswa_id: str | None = None,
+) -> dict[str, Any]:
     """
     Pintu utama chatbot (dipakai website, Telegram, dan CLI).
 
@@ -131,7 +131,7 @@ def chat(
         clear_current()
 
 
-def _reject_invalid_input(query: str, session_id: str) -> Optional[Dict[str, Any]]:
+def _reject_invalid_input(query: str, session_id: str) -> dict[str, Any] | None:
     """Kembalikan hasil error jika pertanyaan kosong atau session_id tidak ada."""
     if not query or not query.strip():
         return {"answer": "Pertanyaan tidak boleh kosong.", "num_docs": 0, "error": "empty_query"}
@@ -143,7 +143,7 @@ def _reject_invalid_input(query: str, session_id: str) -> Optional[Dict[str, Any
 
 
 def _prepare_collector(
-    query: str, session_id: str, username: str, channel: str, mahasiswa_id: Optional[str]
+    query: str, session_id: str, username: str, channel: str, mahasiswa_id: str | None
 ) -> Any:
     """Ambil buku catatan monitoring request ini, atau buat baru jika belum ada.
 
@@ -173,10 +173,10 @@ def _run_chat_steps(
     session_id: str,
     username: str,
     channel: str,
-    mahasiswa_id: Optional[str],
+    mahasiswa_id: str | None,
     collector: Any,
     t_start: float,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Jalankan langkah 1-4 dari chat() untuk satu pertanyaan yang sudah valid."""
     # Langkah 1: muat memory sesi + susun rencana pertanyaan (QueryPlan)
     query_plan, memory = _prepare_query_plan_and_memory(
@@ -223,7 +223,7 @@ def _run_chat_steps(
 
 
 def _prepare_query_plan_and_memory(
-    question: str, session_id: str, mahasiswa_id: Optional[str]
+    question: str, session_id: str, mahasiswa_id: str | None
 ) -> tuple[QueryPlan, ConversationMemory]:
     """
     Buat query plan memakai memory lama, lalu catat pertanyaan terbaru.
@@ -284,7 +284,7 @@ def _prepare_query_plan_and_memory(
     return plan, memory
 
 
-def get_or_create_memory(session_id: str, mahasiswa_id: Optional[str] = None) -> ConversationMemory:
+def get_or_create_memory(session_id: str, mahasiswa_id: str | None = None) -> ConversationMemory:
     """Get or create conversation memory for a session."""
     return get_session_store_strategy().load_memory(session_id, mahasiswa_id=mahasiswa_id)
 
@@ -461,7 +461,7 @@ def _persist_conversation(
     retrieval_docs: list[dict],
     sources_list: list[dict],
     channel: str,
-    mahasiswa_id: Optional[str],
+    mahasiswa_id: str | None,
     username: str,
     question: str,
 ) -> None:
@@ -519,7 +519,7 @@ def _save_memory_if_needed(
     session_id: str,
     memory: ConversationMemory,
     channel: str = "telegram",
-    mahasiswa_id: Optional[str] = None,
+    mahasiswa_id: str | None = None,
 ) -> None:
     """Save memory to persistent storage."""
     try:
@@ -559,7 +559,7 @@ def _persist_error_metrics(collector: Any, exc: Exception) -> None:
     persist_metrics(collector)
 
 
-def _generic_error_result(collector: Any, exc: Exception) -> Dict[str, Any]:
+def _generic_error_result(collector: Any, exc: Exception) -> dict[str, Any]:
     """Hasil untuk error tak terduga: pesan umum untuk pengguna + jenis error."""
     return {
         "request_id": collector.request_id,
@@ -631,7 +631,7 @@ def clear_session(session_id: str) -> bool:
     return get_session_store_strategy().delete_session(session_id)
 
 
-def get_session_stats() -> Dict[str, Any]:
+def get_session_stats() -> dict[str, Any]:
     """Get statistics about active sessions."""
     return get_session_store_strategy().get_session_stats()
 

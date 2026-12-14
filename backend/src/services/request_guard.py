@@ -17,7 +17,8 @@ jumlah thread oleh executor bawaan yang diatur di lifespan aplikasi.
 from __future__ import annotations
 
 import asyncio
-from typing import Callable, TypeVar
+from collections.abc import Callable
+from typing import TypeVar
 
 from config.settings import get_settings
 from src.monitoring.context import get_current

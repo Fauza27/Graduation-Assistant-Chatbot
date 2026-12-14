@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from pydantic import BaseModel
 from loguru import logger
-from supabase import create_client, Client
+from pydantic import BaseModel
+from supabase import Client, create_client
 
 from config.settings import get_settings
 from src.auth.google_oauth import verify_google_id_token

@@ -4,12 +4,12 @@ Unit tests for self_query.py (Temuan #15, #28) and errors.py AuthenticationError
 
 from src.monitoring.errors import AuthenticationError, ChatError
 from src.retrieval.self_query import (
+    _SOURCE_KKP,
+    _SOURCE_NON_SKRIPSI,
+    _SOURCE_PI,
+    _SOURCE_SKRIPSI,
     _detect_source,
     extract_query_components,
-    _SOURCE_PI,
-    _SOURCE_KKP,
-    _SOURCE_SKRIPSI,
-    _SOURCE_NON_SKRIPSI,
 )
 
 

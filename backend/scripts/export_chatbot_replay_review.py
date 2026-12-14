@@ -11,7 +11,6 @@ import csv
 import json
 from pathlib import Path
 
-
 FIELDS = (
     "case_id",
     "session",

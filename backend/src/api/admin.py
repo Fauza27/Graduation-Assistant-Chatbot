@@ -1,23 +1,18 @@
-from typing import Optional
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, Request, Response
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from supabase import Client
 
-from src.admin.auth import (
-    get_current_admin,
-    authenticate_admin,
-    issue_admin_token,
-    ResourceNotFoundError,
-)
-from src.admin import chunk_editor
-from src.admin.chunk_editor import ChunkConflictError
-from src.services.admin_quota_service import (
-    check_admin_login_allowed,
-    record_admin_login_attempt,
-    get_admin_rate_limiter_stats,
-)
 from config.settings import get_settings
+from src.admin import chunk_editor
+from src.admin.auth import (
+    ResourceNotFoundError,
+    authenticate_admin,
+    get_current_admin,
+    issue_admin_token,
+)
+from src.admin.chunk_editor import ChunkConflictError
 from src.auth.refresh_tokens import (
     InvalidRefreshTokenError,
     RefreshTokenService,
@@ -25,6 +20,11 @@ from src.auth.refresh_tokens import (
     set_refresh_cookie,
 )
 from src.security.browser_origin import require_trusted_origin
+from src.services.admin_quota_service import (
+    check_admin_login_allowed,
+    get_admin_rate_limiter_stats,
+    record_admin_login_attempt,
+)
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -44,15 +44,15 @@ class AdminLoginResponse(BaseModel):
 
 
 class ChunkSaveRequest(BaseModel):
-    title: Optional[str] = Field(
+    title: str | None = Field(
         None, max_length=500, description="Judul chunk (maksimal 500 karakter)"
     )
-    pages: Optional[str] = Field(
+    pages: str | None = Field(
         None,
         max_length=200,
         description="Halaman dalam format string, contoh: '1,2,3' atau '12-13'",
     )
-    content: Optional[str] = Field(
+    content: str | None = Field(
         None,
         max_length=50000,
         description="Konten chunk (maksimal 50000 karakter untuk kompatibilitas embedding model)",
@@ -113,14 +113,14 @@ class ParentInfo(BaseModel):
 class ChunkDetailResponse(BaseModel):
     id: str
     title: str
-    pages: Optional[str] = None  # Serialized from TEXT[] to "page1, page2"
+    pages: str | None = None  # Serialized from TEXT[] to "page1, page2"
     content: str
     embedding_status: str
-    reembedded_at: Optional[datetime] = None
-    parent: Optional[ParentInfo] = None
-    section: Optional[str] = None
-    domain: Optional[str] = None
-    source: Optional[str] = None
+    reembedded_at: datetime | None = None
+    parent: ParentInfo | None = None
+    section: str | None = None
+    domain: str | None = None
+    source: str | None = None
 
 
 class DeleteResponse(BaseModel):
@@ -131,9 +131,9 @@ class DeleteResponse(BaseModel):
 
 class ChunkEditStatusResponse(BaseModel):
     status: str
-    error_message: Optional[str] = None
+    error_message: str | None = None
     edited_at: datetime
-    reembedded_at: Optional[datetime] = None
+    reembedded_at: datetime | None = None
 
 
 # Dependencies

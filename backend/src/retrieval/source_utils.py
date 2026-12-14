@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Literal, Mapping
-
+from collections.abc import Mapping
+from typing import Any, Literal
 
 PanduanType = Literal["PI", "KKP", "SKRIPSI", "NON_SKRIPSI"]
 

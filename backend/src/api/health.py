@@ -3,13 +3,14 @@
 import asyncio
 import platform
 import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from config.settings import get_settings, Settings
+from config.settings import Settings, get_settings
 from src.admin.auth import get_current_admin
 from src.services.ai_services import get_session_stats
 

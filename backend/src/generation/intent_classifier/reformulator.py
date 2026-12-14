@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from enum import Enum
 from functools import lru_cache
-from typing import Optional
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -15,7 +14,6 @@ from config.settings import get_settings
 from src.generation.memory import ConversationMemory
 from src.retrieval.domains import explicit_domains
 from src.services.chat_model import create_chat_model
-
 
 # Prompt untuk LLM yang menulis ulang pertanyaan lanjutan menjadi pertanyaan mandiri
 # (hasilnya menjadi resolved query). LLM dilarang menjawab atau menambah fakta.
@@ -55,7 +53,7 @@ class QueryReformulator:
     publication, etc.). Let the rewriter read the actual conversation instead.
     """
 
-    def __init__(self, llm: Optional[ChatOpenAI] = None) -> None:
+    def __init__(self, llm: ChatOpenAI | None = None) -> None:
         self._llm = llm if llm is not None else _get_default_llm()
 
     def reformulate(self, message: str, memory: ConversationMemory) -> tuple[str, RewriteMethod]:
@@ -74,7 +72,7 @@ class QueryReformulator:
             return fallback, RewriteMethod.RULE
         return message, RewriteMethod.NONE
 
-    def _rewrite_with_llm(self, message: str, memory: ConversationMemory) -> Optional[str]:
+    def _rewrite_with_llm(self, message: str, memory: ConversationMemory) -> str | None:
         # Bahan untuk LLM: ringkasan riwayat, panduan terakhir yang disebut pengguna, dan jalur Non-Skripsi terakhir.
         history = memory.get_conversation_summary(
             max_content_length=1200, exclude_current_user_turn=False
@@ -197,7 +195,7 @@ def needs_rewrite(query: str) -> bool:
     )
 
 
-def _extract_last_topic(memory: ConversationMemory) -> Optional[str]:
+def _extract_last_topic(memory: ConversationMemory) -> str | None:
     """Only user messages may establish a domain; assistant mistakes must not."""
     for turn in reversed(memory.turns):
         if turn.role != "user":
@@ -208,7 +206,7 @@ def _extract_last_topic(memory: ConversationMemory) -> Optional[str]:
     return None
 
 
-def _extract_last_track(memory: ConversationMemory) -> Optional[str]:
+def _extract_last_track(memory: ConversationMemory) -> str | None:
     """Find the active Non-Skripsi track from user messages, not assistant text."""
     for turn in reversed(memory.turns):
         if turn.role != "user":

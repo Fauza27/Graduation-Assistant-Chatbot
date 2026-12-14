@@ -3,6 +3,7 @@ Unit tests for hybrid_search.py FTS fallback when embedding is None.
 """
 
 from unittest.mock import Mock, patch
+
 from src.retrieval.hybrid_search import HybridSearcher
 
 

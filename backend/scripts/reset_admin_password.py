@@ -1,14 +1,16 @@
-import os
-import sys
 import argparse
 import getpass
+import os
+import sys
+
 import bcrypt
 
 # Add backend directory to sys.path so we can import from src and config
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from config.settings import get_settings
 from supabase import create_client
+
+from config.settings import get_settings
 
 
 def hash_password(plain_password: str) -> str:

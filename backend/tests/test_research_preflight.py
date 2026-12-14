@@ -1,8 +1,8 @@
 import json
 from types import SimpleNamespace
 
-from pydantic import ValidationError
 import pytest
+from pydantic import ValidationError
 
 from config.settings import Settings
 from scripts.check_research_readiness import build_report, check_database

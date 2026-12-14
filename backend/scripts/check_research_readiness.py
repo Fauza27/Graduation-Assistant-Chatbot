@@ -7,13 +7,13 @@ Only public configuration and aggregate academic-corpus metadata are reported.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import platform
 from collections import Counter
 from datetime import datetime, timezone
-import hashlib
-from importlib.metadata import version, PackageNotFoundError
-import json
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-import platform
 
 import yaml
 

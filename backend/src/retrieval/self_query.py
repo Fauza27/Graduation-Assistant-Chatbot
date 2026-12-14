@@ -10,7 +10,6 @@ from typing import Literal
 import yaml
 from loguru import logger
 
-
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _KEYWORDS_PATH = _PROJECT_ROOT / "config" / "section_keywords.yaml"
 

@@ -11,7 +11,7 @@ skip-magic-trailing-comma = true
 [tool.ruff.lint]
 # E/F: kesalahan dasar, I: urutan import, B: pola rawan bug, UP: sintaks Python modern, SIM: penyederhanaan
 select = ["E", "F", "I", "B", "UP", "SIM"]
-ignore = ["E501", "B008"]
+ignore = ["E501", "B008", "B905", "UP038"]
 
 [tool.ruff.lint.isort]
 split-on-trailing-comma = false

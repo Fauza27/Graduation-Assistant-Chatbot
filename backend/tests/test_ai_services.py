@@ -2,12 +2,13 @@
 Tests for AI services (Retrieval-First Architecture).
 """
 
-import pytest
 from unittest.mock import Mock, patch
 
-from src.services.ai_services import chat, get_or_create_memory, clear_session, get_session_stats
+import pytest
+
 from src.generation.memory import ConversationMemory
 from src.retrieval.pipeline import RetrievalResult
+from src.services.ai_services import chat, clear_session, get_or_create_memory, get_session_stats
 
 
 class TestAIServices:

@@ -2,20 +2,19 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from threading import Lock
-from typing import Any, Dict, Optional
+from typing import Any
 
 from loguru import logger
 from supabase import Client, create_client
 
 from config.settings import get_settings
+from src.generation.memory import ConversationMemory, create_conversation_memory, get_memory_config
 from src.services.session_strategy import (
     SessionAccessError,
     verify_new_session_id,
     verify_session_owner,
 )
-from src.generation.memory import ConversationMemory, create_conversation_memory, get_memory_config
 from src.services.session_views import build_session_title, serialize_messages
-
 
 settings = get_settings()
 
@@ -27,7 +26,7 @@ class CachedSession:
     """Session yang disimpan sementara di memory."""
 
     memory: ConversationMemory
-    owner_id: Optional[str]
+    owner_id: str | None
 
 
 @dataclass(frozen=True)
@@ -35,7 +34,7 @@ class _OwnerLookup:
     """Hasil lookup kepemilikan session dari cache/database."""
 
     found: bool
-    owner_id: Optional[str]
+    owner_id: str | None
 
 
 class SessionCache:
@@ -46,7 +45,7 @@ class SessionCache:
         self._items: OrderedDict[str, CachedSession] = OrderedDict()
         self._lock = Lock()
 
-    def get(self, session_id: str, owner_id: Optional[str] = None) -> Optional[ConversationMemory]:
+    def get(self, session_id: str, owner_id: str | None = None) -> ConversationMemory | None:
         with self._lock:
             session = self._items.get(session_id)
 
@@ -60,7 +59,7 @@ class SessionCache:
 
             return session.memory
 
-    def peek_entry(self, session_id: str) -> Optional[CachedSession]:
+    def peek_entry(self, session_id: str) -> CachedSession | None:
         """
         Ambil CachedSession dari cache tanpa verifikasi dan tanpa mengubah LRU order.
 
@@ -69,9 +68,7 @@ class SessionCache:
         with self._lock:
             return self._items.get(session_id)
 
-    def put(
-        self, session_id: str, memory: ConversationMemory, owner_id: Optional[str] = None
-    ) -> None:
+    def put(self, session_id: str, memory: ConversationMemory, owner_id: str | None = None) -> None:
         with self._lock:
             self._items[session_id] = CachedSession(memory=memory, owner_id=owner_id)
 
@@ -85,7 +82,7 @@ class SessionCache:
         with self._lock:
             self._items.pop(session_id, None)
 
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         with self._lock:
             return {
                 "cache_size": len(self._items),
@@ -127,9 +124,7 @@ class DatabaseSessionStore:
             logger.error(f"Failed to connect to session database: {exc}")
             raise RuntimeError(f"Session database connection failed: {exc}") from exc
 
-    def load_memory(
-        self, session_id: str, mahasiswa_id: Optional[str] = None
-    ) -> ConversationMemory:
+    def load_memory(self, session_id: str, mahasiswa_id: str | None = None) -> ConversationMemory:
         """Ambil memory session dari cache atau database."""
 
         memory = self._load_from_cache(session_id, mahasiswa_id)
@@ -147,12 +142,12 @@ class DatabaseSessionStore:
         return memory
 
     def _load_from_cache(
-        self, session_id: str, mahasiswa_id: Optional[str]
-    ) -> Optional[ConversationMemory]:
+        self, session_id: str, mahasiswa_id: str | None
+    ) -> ConversationMemory | None:
         return self._cache.get(session_id=session_id, owner_id=mahasiswa_id)
 
     def _load_from_database(
-        self, session_id: str, mahasiswa_id: Optional[str]
+        self, session_id: str, mahasiswa_id: str | None
     ) -> tuple[ConversationMemory, _OwnerLookup]:
         """
         Load session dari database.
@@ -202,7 +197,7 @@ class DatabaseSessionStore:
 
         return memory, _OwnerLookup(True, owner_id)
 
-    def _update_last_access(self, session_id: str, owner_id: Optional[str]) -> None:
+    def _update_last_access(self, session_id: str, owner_id: str | None) -> None:
         """Update timestamp tanpa menggagalkan operasi utama."""
 
         try:
@@ -219,7 +214,7 @@ class DatabaseSessionStore:
         session_id: str,
         memory: ConversationMemory,
         channel: str = "telegram",
-        mahasiswa_id: Optional[str] = None,
+        mahasiswa_id: str | None = None,
     ) -> None:
         """Simpan memory ke database dan update cache."""
 
@@ -267,8 +262,8 @@ class DatabaseSessionStore:
 
     @staticmethod
     def _build_session_payload(
-        session_id: str, memory: ConversationMemory, channel: str, mahasiswa_id: Optional[str]
-    ) -> Dict[str, Any]:
+        session_id: str, memory: ConversationMemory, channel: str, mahasiswa_id: str | None
+    ) -> dict[str, Any]:
         payload = {
             "session_id": session_id,
             "turns": memory.to_dict(),
@@ -281,7 +276,7 @@ class DatabaseSessionStore:
 
         return payload
 
-    def delete_session(self, session_id: str, mahasiswa_id: Optional[str] = None) -> bool:
+    def delete_session(self, session_id: str, mahasiswa_id: str | None = None) -> bool:
         """
         Hapus session hanya jika session dimiliki oleh user terkait.
 
@@ -362,7 +357,7 @@ class DatabaseSessionStore:
 
         return _OwnerLookup(found=True, owner_id=result.data.get("mahasiswa_id"))
 
-    def cleanup_idle_sessions(self, ttl_seconds: Optional[int] = None) -> int:
+    def cleanup_idle_sessions(self, ttl_seconds: int | None = None) -> int:
         """Alias lama untuk cleanup cache; ``ttl_seconds`` tidak lagi dipakai."""
         del ttl_seconds
         return self.cleanup_cache()
@@ -374,7 +369,7 @@ class DatabaseSessionStore:
             logger.info("Cleared {} session(s) from LRU cache", cleaned_count)
         return cleaned_count
 
-    def get_session_stats(self) -> Dict[str, Any]:
+    def get_session_stats(self) -> dict[str, Any]:
         """Ambil statistik session dari database dan cache."""
 
         try:
@@ -478,7 +473,7 @@ def get_session_store() -> DatabaseSessionStore:
     return DatabaseSessionStore()
 
 
-def _for_session_owner(query, session_id: str, owner_id: Optional[str]):
+def _for_session_owner(query, session_id: str, owner_id: str | None):
     query = query.eq("session_id", session_id)
     if owner_id is None:
         return query.is_("mahasiswa_id", "null")

@@ -10,25 +10,23 @@ Versi yang sudah dimodifikasi berdasarkan prinsip:
 5. Kategorisasi hasil yang lebih actionable (bukan sekedar pass/fail)
 """
 
-from datasets import Dataset
-from ragas import evaluate
-from ragas.metrics import faithfulness, answer_relevancy
-from ragas.metrics._context_precision import LLMContextPrecisionWithoutReference
-from ragas.metrics import SimpleCriteriaScore
-from ragas.llms import LangchainLLMWrapper
-from ragas.embeddings import LangchainEmbeddingsWrapper
-from langchain_openai import OpenAIEmbeddings
-from loguru import logger
 import json
 import math
 from datetime import datetime
-from statistics import mean
-from typing import List, Dict, Optional
 from enum import Enum
+from statistics import mean
+
+from datasets import Dataset
+from langchain_openai import OpenAIEmbeddings
+from loguru import logger
+from ragas import evaluate
+from ragas.embeddings import LangchainEmbeddingsWrapper
+from ragas.llms import LangchainLLMWrapper
+from ragas.metrics import SimpleCriteriaScore, answer_relevancy, faithfulness
+from ragas.metrics._context_precision import LLMContextPrecisionWithoutReference
 
 from config.settings import get_settings
 from src.services.chat_model import create_chat_model
-
 
 # ============================================================
 # CONSTANTS & ENUMS
@@ -193,7 +191,7 @@ EVAL_QUESTIONS_KKP = [
 # ============================================================
 
 
-def build_custom_metrics(evaluator_llm: LangchainLLMWrapper) -> Dict:
+def build_custom_metrics(evaluator_llm: LangchainLLMWrapper) -> dict:
     """
     Membangun custom metrics yang mengukur dimensi kualitas yang
     tidak bisa diukur oleh RAGAS default.
@@ -242,7 +240,7 @@ def build_custom_metrics(evaluator_llm: LangchainLLMWrapper) -> Dict:
 # ============================================================
 
 
-def _safe_score(value) -> Optional[float]:
+def _safe_score(value) -> float | None:
     """Konversi nilai metrik RAGAS ke float, return None jika tidak valid."""
     if hasattr(value, "tolist"):
         value = value.tolist()
@@ -257,7 +255,7 @@ def _safe_score(value) -> Optional[float]:
     return None if math.isnan(val) else val
 
 
-def _get_score_at_index(metric_result, index: int) -> Optional[float]:
+def _get_score_at_index(metric_result, index: int) -> float | None:
     """Ambil score per item di index tertentu."""
     if hasattr(metric_result, "tolist"):
         metric_result = metric_result.tolist()
@@ -271,7 +269,7 @@ def _get_score_at_index(metric_result, index: int) -> Optional[float]:
 
 
 def _is_faithfulness_false_negative_suspect(
-    faithfulness_score: Optional[float], context: List[str], answer: str
+    faithfulness_score: float | None, context: list[str], answer: str
 ) -> bool:
     """
     Deteksi apakah faithfulness rendah kemungkinan adalah FALSE NEGATIVE,
@@ -296,7 +294,7 @@ def _is_faithfulness_false_negative_suspect(
     return faithfulness_score < suspect_threshold and has_context and answer_has_substance
 
 
-def _categorize_item_result(item_metrics: Dict) -> str:
+def _categorize_item_result(item_metrics: dict) -> str:
     """
     Kategorisasi hasil per item menjadi actionable label.
 
@@ -339,8 +337,8 @@ def _categorize_item_result(item_metrics: Dict) -> str:
 
 
 def evaluate_rag_no_ground_truth(
-    questions: List[str], answers: List[str], contexts: List[List[str]], dataset_name: str = "both"
-) -> Dict:
+    questions: list[str], answers: list[str], contexts: list[list[str]], dataset_name: str = "both"
+) -> dict:
     logger.info(f"Starting evaluation for dataset: {dataset_name} ({len(questions)} questions)")
 
     settings = get_settings()
@@ -503,7 +501,7 @@ def evaluate_rag_no_ground_truth(
 # ============================================================
 
 
-def _log_results(result: Dict):
+def _log_results(result: dict):
     logger.info("\n" + "=" * 80)
     logger.info("EVALUATION RESULTS")
     logger.info("=" * 80)
@@ -556,7 +554,7 @@ def _log_results(result: Dict):
 # ============================================================
 
 
-def save_evaluation_results(results: Dict, filename: str = None) -> str:
+def save_evaluation_results(results: dict, filename: str = None) -> str:
     if filename is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"evaluation_results_{timestamp}.json"
@@ -568,7 +566,7 @@ def save_evaluation_results(results: Dict, filename: str = None) -> str:
     return filename
 
 
-def export_manual_review_items(results: Dict, filename: str = None) -> Optional[str]:
+def export_manual_review_items(results: dict, filename: str = None) -> str | None:
     """
     Export item-item yang perlu dicek manual ke file terpisah.
     Berguna agar kamu tahu persis mana yang perlu dilihat,

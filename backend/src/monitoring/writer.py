@@ -18,7 +18,6 @@ from supabase import Client, create_client
 from config.settings import Settings, get_settings
 from src.monitoring.context import RequestMetricsCollector, get_current
 
-
 # ---------------------------------------------------------------------------
 # Supabase client
 # ---------------------------------------------------------------------------

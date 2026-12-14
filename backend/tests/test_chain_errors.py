@@ -3,6 +3,7 @@ Unit tests for chain.py exception re-raising behavior.
 """
 
 from unittest.mock import Mock, patch
+
 import pytest
 
 from src.generation.chain import RAGGenerator

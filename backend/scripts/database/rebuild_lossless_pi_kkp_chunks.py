@@ -11,14 +11,13 @@ replace the four canonical JSON exports after every validation passes.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import json
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
 
 ROOT = Path(__file__).resolve().parents[2]
 ALIGNMENT_PATH = ROOT / "config/chunk_rebuild_alignment.json"

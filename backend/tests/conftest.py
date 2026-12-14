@@ -4,7 +4,7 @@ Pytest configuration and fixtures
 
 import asyncio
 import os
-from typing import Generator
+from collections.abc import Generator
 from unittest.mock import AsyncMock, Mock
 
 import pytest

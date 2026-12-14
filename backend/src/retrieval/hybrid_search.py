@@ -14,12 +14,11 @@ from supabase import Client, create_client
 
 from config.settings import get_settings
 from src.monitoring.context import end_stage, set_field, start_stage
-from src.monitoring.pricing import calculate_embedding_cost
 from src.monitoring.errors import RetrievalError
 from src.monitoring.openai_client import build_instrumented_http_client
+from src.monitoring.pricing import calculate_embedding_cost
 from src.retrieval.query_expansion import expand_query_smart
 from src.security.content_safety import text_for_log
-
 
 settings = get_settings()
 

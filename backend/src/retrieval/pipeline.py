@@ -16,13 +16,12 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.retrieval.domains import explicit_domains
-
 from loguru import logger
 
 from config.settings import get_settings
 from src.monitoring.context import end_stage, set_field, start_stage
 from src.monitoring.errors import RetrievalError
+from src.retrieval.domains import explicit_domains
 from src.security.content_safety import text_for_log
 
 if TYPE_CHECKING:
@@ -182,7 +181,7 @@ def _parse_planned_queries(planned_queries: list[str]) -> tuple[list, float]:
     return parsed_queries, parse_time
 
 
-def _run_hybrid_searches(parsed_queries: list) -> tuple[list["HybridSearchResult"], float]:
+def _run_hybrid_searches(parsed_queries: list) -> tuple[list[HybridSearchResult], float]:
     """Tahap 2 (hybrid search): cari child chunk untuk setiap query, lalu gabungkan.
 
     - Satu query gagal masih boleh; semua query gagal -> RetrievalError.
@@ -231,7 +230,7 @@ def _run_hybrid_searches(parsed_queries: list) -> tuple[list["HybridSearchResult
 
 
 def _assemble_parent_documents(
-    search_results: list["HybridSearchResult"],
+    search_results: list[HybridSearchResult],
 ) -> tuple[list[dict], float]:
     """Tahap 3 (parent assembly): ambil parent chunk dari child yang ditemukan."""
     from src.services.ai_services import _get_parent_child_fetcher

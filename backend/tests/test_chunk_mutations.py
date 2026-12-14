@@ -114,6 +114,7 @@ def test_parent_conflict_is_not_reported_as_success(monkeypatch):
 
 def test_delete_conflict_maps_to_http_409():
     from fastapi import HTTPException
+
     from src.api.admin import delete_chunk_endpoint
 
     client = Mock()
@@ -127,6 +128,7 @@ def test_delete_conflict_maps_to_http_409():
 
 def test_reembed_endpoint_schedules_reserved_content():
     from fastapi import BackgroundTasks
+
     from src.api.admin import trigger_reembed_chunk
 
     client = Mock()

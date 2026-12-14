@@ -1,11 +1,11 @@
+from loguru import logger
 from telegram import BotCommand, Update
 from telegram.constants import ParseMode
 from telegram.ext import Application, ApplicationBuilder, CommandHandler, ContextTypes
-from loguru import logger
 
+from config.settings import get_settings
 from src.bot import messages
 from src.bot.handlers import chat_handler
-from config.settings import get_settings
 
 
 def create_bot() -> Application:

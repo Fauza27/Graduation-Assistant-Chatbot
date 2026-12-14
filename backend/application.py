@@ -1,31 +1,24 @@
 import asyncio
+import hmac
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
-import hmac
 
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from loguru import logger
-
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-
-from fastapi import FastAPI, Request, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from telegram import Update
 
 from config.settings import get_settings
+from src.api import admin, admin_metrics, admin_research, ai, auth, sessions
+from src.api import health as health_router
 from src.bot.application import create_bot, post_init
 from src.services.session_strategy import SessionAccessError
 from src.utils.client_ip import client_ip
-from src.api import ai
-from src.api import health as health_router
-from src.api import auth
-from src.api import sessions
-from src.api import admin
-from src.api import admin_metrics
-from src.api import admin_research
 
 API_PREFIX = "/api"
 DEFAULT_RATE_LIMIT = "100/minute"

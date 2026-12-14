@@ -6,8 +6,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.api import admin_research
-from src.monitoring.context import RequestMetricsCollector
 from src.monitoring import writer
+from src.monitoring.context import RequestMetricsCollector
 
 
 def make_client(monkeypatch, role="admin"):

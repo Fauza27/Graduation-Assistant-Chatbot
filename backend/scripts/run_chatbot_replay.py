@@ -11,19 +11,19 @@ never independent test results.
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict
-from datetime import datetime, timezone
-import json
 import hashlib
-from pathlib import Path
+import json
 import sys
 import time
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.generation.chain import get_rag_generator
 from config.settings import get_settings
+from src.generation.chain import get_rag_generator
 from src.generation.memory import ConversationMemory
 from src.generation.summarizer import get_conversation_summarizer
 from src.monitoring.context import clear_current, new_collector

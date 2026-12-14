@@ -1,23 +1,23 @@
 import json
-import warnings
-from pathlib import Path
-from datetime import datetime
 import math
+import warnings
+from datetime import datetime
+from pathlib import Path
 from statistics import mean
 
-from ragas import evaluate, EvaluationDataset, SingleTurnSample
+from langchain_openai import OpenAIEmbeddings
+from loguru import logger
+from ragas import EvaluationDataset, SingleTurnSample, evaluate
+from ragas.embeddings import LangchainEmbeddingsWrapper
+from ragas.llms import LangchainLLMWrapper
 from ragas.metrics import (
-    faithfulness,
-    answer_relevancy,
     answer_correctness,
+    answer_relevancy,
     answer_similarity,
     context_precision,
     context_recall,
+    faithfulness,
 )
-from ragas.llms import LangchainLLMWrapper
-from ragas.embeddings import LangchainEmbeddingsWrapper
-from langchain_openai import OpenAIEmbeddings
-from loguru import logger
 
 from config.settings import get_settings
 from src.services.chat_model import create_chat_model

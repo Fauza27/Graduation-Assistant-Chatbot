@@ -12,7 +12,6 @@ from collections import Counter
 from pathlib import Path
 from statistics import mean, median
 
-
 GRADE_SCORE = {"salah": 0, "sebagian": 1, "benar": 2}
 
 

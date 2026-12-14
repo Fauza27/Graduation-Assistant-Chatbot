@@ -9,20 +9,20 @@ from langchain_core.messages import AIMessage
 
 from src.api import ai
 from src.generation import chain
+from src.generation.intent_classifier.reformulator import RewriteMethod
 from src.generation.memory import ConversationMemory
 from src.generation.token_utils import count_tokens
 from src.middleware.request_context import RequestContextMiddleware
 from src.monitoring.context import clear_current, get_current, new_collector
 from src.monitoring.errors import (
-    RetrievalError,
     RequestDeadlineExceeded,
+    RetrievalError,
     SessionAccessError,
     SupabaseServiceError,
 )
 from src.monitoring.pipeline_snapshot import capture_pipeline_snapshot
-from src.services import ai_services
 from src.retrieval.query_planner import QueryPlan
-from src.generation.intent_classifier.reformulator import RewriteMethod
+from src.services import ai_services
 
 
 def test_http_id_matches_the_recorded_chat_id(monkeypatch):

@@ -9,13 +9,11 @@ import time
 from dataclasses import dataclass, field
 
 from loguru import logger
-from src.monitoring.errors import RetrievalError
 from supabase import Client, create_client
 
 from config.settings import get_settings
+from src.monitoring.errors import RetrievalError
 from src.retrieval.hybrid_search import HybridSearchResult
-
-
 from src.utils.page_sorting import smart_page_sort_key as _smart_page_sort_key
 
 

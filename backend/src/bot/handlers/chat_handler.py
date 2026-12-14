@@ -1,18 +1,18 @@
 import asyncio
 import html
-from loguru import logger
 
+from loguru import logger
 from telegram import Update
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import ContextTypes, MessageHandler, filters
 
 from config.settings import get_settings
 from src.bot import messages
+from src.monitoring.context import end_stage, new_collector, start_stage
+from src.monitoring.writer import persist_quota_rejection
 from src.retrieval.source_utils import detect_panduan_type
 from src.services.ai_services import chat
 from src.services.quota_service import check_and_update_quota
-from src.monitoring.context import new_collector, start_stage, end_stage
-from src.monitoring.writer import persist_quota_rejection
 
 
 def build_text_chat_handler() -> MessageHandler:

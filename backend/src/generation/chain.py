@@ -26,12 +26,12 @@ from src.retrieval.source_utils import (
     pdf_page_indices,
     printed_page_labels,
 )
-from src.services.chat_model import create_chat_model
 from src.security.content_safety import (
     contains_suspicious_instruction,
     isolate_untrusted_text,
     text_for_log,
 )
+from src.services.chat_model import create_chat_model
 
 settings = get_settings()
 

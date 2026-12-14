@@ -3,6 +3,7 @@ Unit tests for session_store.py _OwnerLookup and delete_session behaviors.
 """
 
 from unittest.mock import Mock, patch
+
 import pytest
 
 from src.generation.memory import ConversationMemory

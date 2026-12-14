@@ -14,13 +14,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from config.settings import get_settings
 from scripts.database.rebuild_lossless_pi_kkp_chunks import KKP_SPEC, PI_SPEC, _load_json, rebuild
-
 
 CHUNKING_VERSION = "lossless-v2-20260920"
 MIGRATION_VERSION = "2026091601"

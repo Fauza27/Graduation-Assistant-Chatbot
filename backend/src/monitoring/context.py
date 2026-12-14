@@ -48,15 +48,14 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import threading
 import time
 import uuid
-import threading
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any
 
 from loguru import logger
-
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -82,7 +81,7 @@ VALID_STAGES = (
 # Context state
 # ---------------------------------------------------------------------------
 
-_current: contextvars.ContextVar[Optional["RequestMetricsCollector"]] = contextvars.ContextVar(
+_current: contextvars.ContextVar[RequestMetricsCollector | None] = contextvars.ContextVar(
     "request_metrics_collector", default=None
 )
 
@@ -98,61 +97,61 @@ class RequestMetricsCollector:
 
     # Request identity
     request_id: str = field(default_factory=lambda: str(uuid.uuid4()))
-    session_id: Optional[str] = None
-    mahasiswa_id: Optional[str] = None
+    session_id: str | None = None
+    mahasiswa_id: str | None = None
     channel: str = "unknown"
 
     # Request status / error
     status: str = "success"
-    error_type: Optional[str] = None
-    error_source: Optional[str] = None
-    http_status: Optional[int] = None
+    error_type: str | None = None
+    error_source: str | None = None
+    http_status: int | None = None
 
     # Retrieval
-    cache_hit: Optional[bool] = None
-    num_docs_retrieved: Optional[int] = None
-    num_docs_after_rerank: Optional[int] = None
-    top_cross_encoder_score: Optional[float] = None
-    avg_cross_encoder_score: Optional[float] = None
-    domain_detected: Optional[str] = None
+    cache_hit: bool | None = None
+    num_docs_retrieved: int | None = None
+    num_docs_after_rerank: int | None = None
+    top_cross_encoder_score: float | None = None
+    avg_cross_encoder_score: float | None = None
+    domain_detected: str | None = None
     is_no_relevant_doc: bool = False
-    retrieved_parent_ids: Optional[list[str]] = None
-    rewrite_method: Optional[str] = None
+    retrieved_parent_ids: list[str] | None = None
+    rewrite_method: str | None = None
     prompt_injection_detected: bool = False
-    trace_id: Optional[str] = None
-    provider_request_id: Optional[str] = None
+    trace_id: str | None = None
+    provider_request_id: str | None = None
 
     # Token / cost / retry
-    input_tokens: Optional[int] = None
-    output_tokens: Optional[int] = None
-    embedding_tokens: Optional[int] = None
-    llm_cost_usd: Optional[float] = None
-    embedding_cost_usd: Optional[float] = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    embedding_tokens: int | None = None
+    llm_cost_usd: float | None = None
+    embedding_cost_usd: float | None = None
     openai_retry_count: int = 0
 
     # Investigation / drill-down
     # Idealnya diisi sedini mungkin agar tetap tersedia ketika request
     # berakhir error di tengah proses.
-    question: Optional[str] = None
-    username: Optional[str] = None
-    retrieval_detail: Optional[list[dict[str, Any]]] = None
+    question: str | None = None
+    username: str | None = None
+    retrieval_detail: list[dict[str, Any]] | None = None
 
     # Reproducible pipeline trace. These fields are persisted separately from
     # request_metrics so the existing monitoring table remains compact.
-    query_plan: Optional[dict[str, Any]] = None
-    self_query_results: Optional[list[dict[str, Any]]] = None
-    search_candidates: Optional[list[dict[str, Any]]] = None
-    parent_candidates: Optional[list[dict[str, Any]]] = None
-    reranked_candidates: Optional[list[dict[str, Any]]] = None
-    final_context: Optional[dict[str, Any]] = None
-    answer: Optional[str] = None
+    query_plan: dict[str, Any] | None = None
+    self_query_results: list[dict[str, Any]] | None = None
+    search_candidates: list[dict[str, Any]] | None = None
+    parent_candidates: list[dict[str, Any]] | None = None
+    reranked_candidates: list[dict[str, Any]] | None = None
+    final_context: dict[str, Any] | None = None
+    answer: str | None = None
     response_sources: list[dict[str, Any]] = field(default_factory=list)
-    pipeline_snapshot: Optional[dict[str, Any]] = None
+    pipeline_snapshot: dict[str, Any] | None = None
 
     # Internal timing state
     _stage_ms: dict[str, float] = field(default_factory=dict, repr=False)
-    _stage_name: Optional[str] = field(default=None, repr=False)
-    _stage_start: Optional[float] = field(default=None, repr=False)
+    _stage_name: str | None = field(default=None, repr=False)
+    _stage_start: float | None = field(default=None, repr=False)
     _request_start: float = field(default_factory=time.perf_counter, repr=False)
     _started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc), repr=False)
 
@@ -310,7 +309,7 @@ def new_collector(
     return collector
 
 
-def get_current() -> Optional[RequestMetricsCollector]:
+def get_current() -> RequestMetricsCollector | None:
     """Return collector aktif pada context saat ini."""
     return _current.get()
 

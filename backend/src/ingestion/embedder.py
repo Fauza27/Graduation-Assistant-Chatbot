@@ -1,7 +1,8 @@
 import time
-from openai import OpenAI
-from supabase import create_client, Client
+
 from loguru import logger
+from openai import OpenAI
+from supabase import Client, create_client
 from tqdm import tqdm
 
 from config.settings import get_settings

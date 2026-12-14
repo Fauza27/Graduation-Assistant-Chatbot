@@ -8,7 +8,6 @@ import pytest
 
 from src.retrieval.pipeline import _select_reranked_documents
 
-
 CASES = json.loads(
     (Path(__file__).parent / "fixtures/chatbot_gate_regressions.json").read_text(encoding="utf-8")
 )

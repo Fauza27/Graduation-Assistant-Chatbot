@@ -13,11 +13,11 @@ Factory:
 """
 
 from abc import ABC, abstractmethod
-from datetime import datetime, timezone
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from threading import Lock
 from time import time
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
@@ -41,7 +41,7 @@ class SessionEntry:
 
     memory: ConversationMemory
     last_access: float
-    owner_id: Optional[str] = None
+    owner_id: str | None = None
 
 
 class SessionStore(ABC):
@@ -50,9 +50,7 @@ class SessionStore(ABC):
     """
 
     @abstractmethod
-    def load_memory(
-        self, session_id: str, mahasiswa_id: Optional[str] = None
-    ) -> ConversationMemory:
+    def load_memory(self, session_id: str, mahasiswa_id: str | None = None) -> ConversationMemory:
         """Load memory untuk sebuah session."""
         ...
 
@@ -62,13 +60,13 @@ class SessionStore(ABC):
         session_id: str,
         memory: ConversationMemory,
         channel: str = "telegram",
-        mahasiswa_id: Optional[str] = None,
+        mahasiswa_id: str | None = None,
     ) -> None:
         """Simpan memory untuk sebuah session."""
         ...
 
     @abstractmethod
-    def delete_session(self, session_id: str, mahasiswa_id: Optional[str] = None) -> bool:
+    def delete_session(self, session_id: str, mahasiswa_id: str | None = None) -> bool:
         """Hapus sebuah session."""
         ...
 
@@ -121,9 +119,7 @@ class DatabaseSessionStrategy(SessionStore):
         self._store = store
         logger.info("Using database-backed session storage strategy")
 
-    def load_memory(
-        self, session_id: str, mahasiswa_id: Optional[str] = None
-    ) -> ConversationMemory:
+    def load_memory(self, session_id: str, mahasiswa_id: str | None = None) -> ConversationMemory:
         return self._store.load_memory(session_id, mahasiswa_id)
 
     def save_memory(
@@ -131,11 +127,11 @@ class DatabaseSessionStrategy(SessionStore):
         session_id: str,
         memory: ConversationMemory,
         channel: str = "telegram",
-        mahasiswa_id: Optional[str] = None,
+        mahasiswa_id: str | None = None,
     ) -> None:
         self._store.save_memory(session_id, memory, channel, mahasiswa_id)
 
-    def delete_session(self, session_id: str, mahasiswa_id: Optional[str] = None) -> bool:
+    def delete_session(self, session_id: str, mahasiswa_id: str | None = None) -> bool:
         return self._store.delete_session(session_id, mahasiswa_id)
 
     def get_session_stats(self) -> dict[str, Any]:
@@ -178,9 +174,7 @@ class InMemorySessionStrategy(SessionStore):
 
         logger.info("Using in-memory session storage strategy")
 
-    def load_memory(
-        self, session_id: str, mahasiswa_id: Optional[str] = None
-    ) -> ConversationMemory:
+    def load_memory(self, session_id: str, mahasiswa_id: str | None = None) -> ConversationMemory:
         """
         Ambil memory session.
 
@@ -217,7 +211,7 @@ class InMemorySessionStrategy(SessionStore):
         session_id: str,
         memory: ConversationMemory,
         channel: str = "telegram",
-        mahasiswa_id: Optional[str] = None,
+        mahasiswa_id: str | None = None,
     ) -> None:
         """
         Simpan/update memory session.
@@ -263,7 +257,7 @@ class InMemorySessionStrategy(SessionStore):
 
         logger.info("Evicted {} LRU session(s) due to " "MAX_ACTIVE_SESSIONS cap", overflow)
 
-    def delete_session(self, session_id: str, mahasiswa_id: Optional[str] = None) -> bool:
+    def delete_session(self, session_id: str, mahasiswa_id: str | None = None) -> bool:
         """
         Hapus session jika session ditemukan dan user berhak
         menghapusnya.
@@ -381,9 +375,7 @@ def create_session_store() -> SessionStore:
 # FUNGSI YANG DIUJI WHITE BOX (Pseudocode 2, Gambar 4.13, simpul S1-S4, kasus WB05-WB07 dan WB21).
 # Tujuannya mencegah satu akun membuka atau menghapus riwayat sesi milik akun lain.
 # session_owner_id = pemilik sesi yang tersimpan; requested_owner_id = akun yang sedang meminta.
-def verify_session_owner(
-    session_owner_id: Optional[str], requested_owner_id: Optional[str]
-) -> None:
+def verify_session_owner(session_owner_id: str | None, requested_owner_id: str | None) -> None:
     """Verifikasi identitas pemohon untuk sesi yang sudah ada.
 
     Sesi Telegram dan pemanggilan internalnya sama-sama memakai owner None.
@@ -402,7 +394,7 @@ def verify_session_owner(
     )
 
 
-def verify_new_session_id(session_id: str, mahasiswa_id: Optional[str]) -> None:
+def verify_new_session_id(session_id: str, mahasiswa_id: str | None) -> None:
     """Cadangkan ID pengguna Telegram yang berupa angka untuk kanal Telegram."""
     if mahasiswa_id is not None and session_id.isdecimal():
         raise SessionAccessError(session_owner_id=None, requested_owner_id=mahasiswa_id)

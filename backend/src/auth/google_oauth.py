@@ -1,13 +1,14 @@
-from google.oauth2 import id_token
+from typing import Any
+
 from google.auth.transport import requests
-from typing import Dict, Any
+from google.oauth2 import id_token
 
 from config.settings import get_settings
 
 settings = get_settings()
 
 
-def verify_google_id_token(token_string: str) -> Dict[str, Any]:
+def verify_google_id_token(token_string: str) -> dict[str, Any]:
     """
     Verifikasi token Google ID (Secure JWT Flow).
 

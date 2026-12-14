@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import datetime
 from functools import lru_cache
 from zoneinfo import ZoneInfo
+
 from loguru import logger
 from supabase import Client, create_client
 
