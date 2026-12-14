@@ -67,7 +67,6 @@ def check_database(client, settings) -> dict:
     for table in (
         "request_metrics",
         "rag_execution_traces",
-        "source_document_versions",
         "research_participants",
         "research_turns",
     ):
