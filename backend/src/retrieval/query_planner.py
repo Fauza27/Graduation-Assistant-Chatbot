@@ -17,7 +17,7 @@ from src.generation.intent_classifier.reformulator import (
     reformulate_query,
 )
 from src.generation.memory import ConversationMemory
-from src.retrieval.domains import DOMAIN_PATTERNS, explicit_domains
+from src.retrieval.domains import DOMAIN_PATTERNS, NON_SKRIPSI_TRACK_TERMS, explicit_domains
 
 
 # Jenis rencana: SIMPLE = satu kueri pencarian; COMPLEX = lebih dari satu kueri
@@ -37,12 +37,12 @@ MAX_SEARCH_QUERIES = 3
 # _CLAUSE_START: daftar kata tanya yang menandai awal klausa (pertanyaan) baru.
 # Ini potongan pola (belum di-compile) yang dipakai ulang di _CLAUSE_SEPARATOR dan decompose_query().
 # Contoh: "Apa syarat KKP dan kapan jadwal pendaftarannya?" -> klausa kedua diawali "kapan".
-_CLAUSE_START = r"(?:apa|apakah|bagaimana|berapa|kapan|siapa|" r"di\s+mana|dimana|mengapa|adakah)\b"
+_CLAUSE_START = r"(?:apa|apakah|bagaimana|berapa|kapan|siapa|di\s+mana|dimana|mengapa|adakah)\b"
 # _CLAUSE_SEPARATOR: pemisah antarklausa, yaitu koma/titik koma (boleh diikuti "dan"/"serta")
 # atau kata "dan"/"serta", TETAPI hanya jika tepat sesudahnya ada kata tanya (lookahead (?=...)).
 # Jadi "dosen pembimbing dan penguji" tidak dipecah karena setelah "dan" bukan kata tanya.
 _CLAUSE_SEPARATOR = re.compile(
-    rf"(?:[,;]\s*(?:(?:dan|serta)\s+)?|" rf"\s+(?:dan|serta)\s+)(?={_CLAUSE_START})", re.IGNORECASE
+    rf"(?:[,;]\s*(?:(?:dan|serta)\s+)?|\s+(?:dan|serta)\s+)(?={_CLAUSE_START})", re.IGNORECASE
 )
 # _CONTEXT_PREFIX: kata keterangan di awal kalimat (dalam, pada, untuk, kalau, jika, setelah, ...).
 # Agar "Untuk KKP, apa syaratnya dan kapan daftarnya?" tidak menjadikan "Untuk KKP" kueri tersendiri;
@@ -105,28 +105,10 @@ TA_GUIDE_FOLLOW_UP = "Apakah yang Anda maksud TA Skripsi atau TA Non-Skripsi?"
 # mis. "kapan jadwalnya" menjadi "kapan jadwalnya terkait KKP".
 # Non-Skripsi sengaja diletakkan pertama agar kata "skripsi" di dalam "non skripsi" tidak terhitung Skripsi.
 _DOMAIN_TERMS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (
-        "tugas akhir non skripsi",
-        ("tugas akhir non skripsi", "non skripsi", "non-skripsi", "nonskripsi"),
-    ),
+    ("tugas akhir non skripsi", ("non skripsi", "non-skripsi", "nonskripsi")),
     ("Penulisan Ilmiah", ("penulisan ilmiah", "laporan pi", "ujian pi", "seminar pi")),
     ("KKP", ("kkp", "kuliah kerja praktik", "kuliah kerja praktek")),
-    ("skripsi", ("skripsi", "tugas akhir skripsi", "proposal skripsi")),
-)
-
-# _NON_SKRIPSI_TRACK_TERMS: istilah jalur TA Non-Skripsi (karya ilmiah, profesional, wirausaha).
-# Jika tidak ada nama panduan tetapi istilah ini muncul, pertanyaan dianggap milik TA Non-Skripsi.
-_NON_SKRIPSI_TRACK_TERMS = (
-    "jalur karya ilmiah",
-    "karya ilmiah",
-    "prosiding",
-    "jalur profesional",
-    "pekerja profesional",
-    "it profesional",
-    "jalur wirausaha",
-    "wirausaha",
-    "startup",
-    "business model canvas",
+    ("skripsi", ("skripsi",)),
 )
 
 
@@ -433,7 +415,7 @@ def _find_single_domain(query: str) -> str | None:
         return matched[0]
 
     # Tidak ada nama panduan tetapi ada istilah jalur (wirausaha, karya ilmiah, ...) -> TA Non-Skripsi.
-    if not matched and any(term in query_lower for term in _NON_SKRIPSI_TRACK_TERMS):
+    if not matched and any(term in query_lower for term in NON_SKRIPSI_TRACK_TERMS):
         return "tugas akhir non skripsi"
 
     return None
@@ -443,5 +425,5 @@ def _find_single_domain(query: str) -> str | None:
 def _contains_domain(query: str) -> bool:
     query_lower = query.lower()
     return any(term in query_lower for _, terms in _DOMAIN_TERMS for term in terms) or any(
-        term in query_lower for term in _NON_SKRIPSI_TRACK_TERMS
+        term in query_lower for term in NON_SKRIPSI_TRACK_TERMS
     )

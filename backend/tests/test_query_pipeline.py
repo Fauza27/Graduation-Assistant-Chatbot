@@ -23,8 +23,8 @@ def _child(child_id: str, parent_id: str, score: float) -> HybridSearchResult:
     )
 
 
-@patch("src.services.ai_services._get_parent_child_fetcher")
-@patch("src.services.ai_services._get_hybrid_searcher")
+@patch("src.retrieval.pipeline.get_parent_child_fetcher")
+@patch("src.retrieval.pipeline.get_hybrid_searcher")
 def test_multi_query_results_are_merged_before_parent_fetch(get_searcher: Mock, get_fetcher: Mock):
     searcher = get_searcher.return_value
     searcher.search.side_effect = [
@@ -52,10 +52,10 @@ def test_multi_query_results_are_merged_before_parent_fetch(get_searcher: Mock, 
     assert result.num_docs == 2
 
 
-@patch("src.retrieval.reranker.CrossEncoderReranker")
+@patch("src.retrieval.pipeline.CrossEncoderReranker")
 @patch("src.retrieval.pipeline.get_settings")
-@patch("src.services.ai_services._get_parent_child_fetcher")
-@patch("src.services.ai_services._get_hybrid_searcher")
+@patch("src.retrieval.pipeline.get_parent_child_fetcher")
+@patch("src.retrieval.pipeline.get_hybrid_searcher")
 def test_disabled_reranker_keeps_hybrid_parent_order(
     get_searcher: Mock, get_fetcher: Mock, get_settings: Mock, reranker: Mock
 ):

@@ -8,7 +8,7 @@ from telegram.ext import ContextTypes, MessageHandler, filters
 
 from config.settings import get_settings
 from src.bot import messages
-from src.monitoring.context import end_stage, new_collector, start_stage
+from src.monitoring.context import new_collector, stage
 from src.monitoring.writer import persist_quota_rejection
 from src.retrieval.source_utils import detect_panduan_type
 from src.services.ai_services import chat
@@ -33,8 +33,8 @@ async def handle_text_chat(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     # G1/G4/G6: `question` (variabel `text`, sudah divalidasi non-kosong di
     # baris sebelum blok ini) diisi di sini — titik paling awal yang mungkin.
     new_collector(session_id=user_id, channel="telegram", question=text)
-    start_stage("validation")
-    end_stage()
+    with stage("validation"):
+        pass  # Telegram tidak punya tahap validasi; lamanya tercatat 0.
 
     if not await _has_daily_quota(update, user_id):
         return

@@ -1,24 +1,26 @@
-"""Parse natural-language queries into semantic query + retrieval filters."""
+"""Self-query: kenali panduan dan bab dari pertanyaan untuk dijadikan filter pencarian."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 import yaml
 from loguru import logger
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[2]
-_KEYWORDS_PATH = _PROJECT_ROOT / "config" / "section_keywords.yaml"
+from src.retrieval.domains import NON_SKRIPSI_TRACK_TERMS
+
+_KEYWORDS_PATH = Path(__file__).resolve().parents[2] / "config" / "section_keywords.yaml"
 
 SectionConfidence = Literal["low", "medium", "high"]
 
 
 @dataclass
 class ParsedQuery:
-    """Result of parsing a natural-language retrieval query."""
+    """Pertanyaan beserta filter pencarian yang berhasil dikenali."""
 
     semantic_query: str
     filters: dict[str, str]
@@ -28,7 +30,15 @@ class ParsedQuery:
     confidence: SectionConfidence = "medium"
 
 
-_PI_KEYWORDS_INSENSITIVE = [
+# Nilai kolom `source` di basis data. Ejaan "Imliah" mengikuti nama berkas aslinya.
+_SOURCE_PI = "Panduan Penyusunan Penulisan Imliah (PI) Cetak"
+_SOURCE_KKP = "Panduan Penyusunan Kuliah Kerja Praktik (KKP) Cetak"
+_SOURCE_SKRIPSI = "Panduan Penulisan Tugas Akhir Skripsi - STMIK Widya Cipta Dharma (2024)"
+_SOURCE_NON_SKRIPSI = "Panduan Penulisan Tugas Akhir Non Skripsi - STMIK Widya Cipta Dharma (2024)"
+
+# Frasa dicocokkan sebagai potongan teks, sedangkan satu kata harus utuh (lihat _matches_keyword).
+# Karena itu "proposal skripsi" tetap ditulis: frasa ini mengenali "proposal skripsinya".
+_PI_KEYWORDS = (
     "penulisan ilmiah",
     "penulisan imliah",
     "penelitian ilmiah",
@@ -41,11 +51,8 @@ _PI_KEYWORDS_INSENSITIVE = [
     "alur pi",
     "syarat pi",
     "judul pi",
-]
-
-_PI_KEYWORDS_CASE_SENSITIVE = ["PI"]
-
-_KKP_KEYWORDS = [
+)
+_KKP_KEYWORDS = (
     "kuliah kerja praktik",
     "kuliah kerja praktek",
     "kkp",
@@ -56,85 +63,60 @@ _KKP_KEYWORDS = [
     "tempat kkp",
     "instansi kkp",
     "untuk kkp",
-]
-
-_NON_SKRIPSI_EXPLICIT_KEYWORDS = [
-    "non skripsi",
-    "non-skripsi",
-    "nonskripsi",
-    "tugas akhir non skripsi",
-    "tugas akhir non-skripsi",
-    "jalur non skripsi",
-]
-
-_NON_SKRIPSI_TRACK_KEYWORDS = [
-    "jalur karya ilmiah",
-    "karya ilmiah",
-    "prosiding",
-    "jalur profesional",
-    "jalur pekerja profesional",
-    "pekerja profesional",
-    "it profesional",
-    "jalur wirausaha",
-    "wirausaha",
-    "startup",
-    "business model canvas",
-    "jalur kelulusan alternatif",
-]
-
-_SKRIPSI_KEYWORDS = [
+)
+_SKRIPSI_KEYWORDS = (
     "skripsi",
     "tugas akhir skripsi",
     "proposal skripsi",
     "untuk skripsi",
     "jalur skripsi",
     "panduan skripsi",
-]
-
-_SOURCE_PI = "Panduan Penyusunan Penulisan Imliah (PI) Cetak"
-
-_SOURCE_KKP = "Panduan Penyusunan Kuliah Kerja Praktik (KKP) Cetak"
-
-_SOURCE_SKRIPSI = "Panduan Penulisan Tugas Akhir Skripsi - " "STMIK Widya Cipta Dharma (2024)"
-
-_SOURCE_NON_SKRIPSI = (
-    "Panduan Penulisan Tugas Akhir Non Skripsi - " "STMIK Widya Cipta Dharma (2024)"
 )
+_NON_SKRIPSI_KEYWORDS = ("non skripsi", "non-skripsi", "nonskripsi")
+_NON_SKRIPSI_TRACK_KEYWORDS = (
+    *NON_SKRIPSI_TRACK_TERMS,
+    "jalur wirausaha",
+    "jalur kelulusan alternatif",
+)
+
+# Filter bab dicocokkan sebagai potongan teks pada kolom `section`, sehingga "BAB II" saja juga
+# cocok dengan "BAB III". Awalan di bawah adalah yang terpendek yang masih membedakan tiap bab.
+_CHAPTER_PREFIXES = {f"BAB {number}": f"BAB {number} >" for number in ("I", "II", "III", "IV", "V")}
+_SECTION_FILTERS = {
+    _SOURCE_PI: {"Front Matter": "Front Matter", **_CHAPTER_PREFIXES},
+    _SOURCE_KKP: {"Front Matter": "Front Matter", **_CHAPTER_PREFIXES},
+    # Halaman awal Skripsi disimpan per judul (Kata Pengantar, Daftar Isi, ...), jadi tidak ada
+    # filter "Front Matter" untuk panduan ini.
+    _SOURCE_SKRIPSI: {**_CHAPTER_PREFIXES, "BAB I": "BAB I Pendahuluan"},
+    _SOURCE_NON_SKRIPSI: {
+        "Front Matter": "Front Matter",
+        "BAB I": "BAB I PENDAHULUAN",
+        "BAB II": "BAB II KETENTUAN UMUM",
+        "BAB III": "BAB III BENTUK TUGAS AKHIR NON SKRIPSI",
+        "BAB IV": "BAB IV PENJELASAN SISTEMATIKA PENULISAN LAPORAN",
+        "BAB V": "BAB V FORMAT DAN TATA CARA PENULISAN",
+    },
+}
+# Bagian yang namanya sama di semua panduan, jadi aman disaring tanpa tahu panduannya.
+_SHARED_SECTIONS = ("Lampiran", "Surat Keputusan")
+
+# Jumlah kata kunci minimum agar dugaan bab cukup kuat untuk dijadikan filter.
+_MIN_SECTION_MATCHES = 2
 
 
 def extract_query_components(query: str) -> ParsedQuery:
-    """
-    Parse a natural-language query into semantic query + filters.
-    """
-
-    logger.debug("Analyzing query: '{}'", query)
-
+    """Kenali panduan dan bab pada pertanyaan, lalu susun filter pencariannya."""
     query_lower = query.lower()
-
     source = _detect_source(query_lower, raw_query=query)
-
     section, confidence = _detect_section(query_lower)
-    section_filter = _resolve_section_filter(section, source)
 
     filters: dict[str, str] = {}
-
     if source:
         filters["source"] = source
-
-    if section_filter:
+    if section_filter := _resolve_section_filter(section, source):
         filters["section"] = section_filter
 
-    if section and not section_filter:
-        logger.debug(
-            "Detected section '{}' but skipped its SQL filter because "
-            "the current source metadata is not compatible",
-            section,
-        )
-
-    logger.info(
-        "Query analyzed — semantic='{}' | " "filters={} | confidence={}", query, filters, confidence
-    )
-
+    logger.info("Self-query: '{}' | filters={} | confidence={}", query, filters, confidence)
     return ParsedQuery(
         semantic_query=query,
         filters=filters,
@@ -146,277 +128,80 @@ def extract_query_components(query: str) -> ParsedQuery:
 
 
 def _detect_source(query_lower: str, raw_query: str = "") -> str | None:
-    """
-    Detect the source filter from the query.
+    """Tentukan filter panduan, hanya bila pertanyaan menyebut tepat satu panduan."""
+    # Sebutan non-skripsi dihapus dulu agar tidak ikut terbaca sebagai Skripsi.
+    without_non_skripsi = query_lower
+    for keyword in _NON_SKRIPSI_KEYWORDS:
+        without_non_skripsi = without_non_skripsi.replace(keyword, " ")
 
-    Non-Skripsi is checked before Skripsi so that
-    "non skripsi" does not accidentally match "skripsi".
-    """
-
-    is_non_skripsi_explicit = _contains_any(query_lower, _NON_SKRIPSI_EXPLICIT_KEYWORDS)
-
-    # Remove non-skripsi phrases before checking skripsi.
-    skripsi_query = query_lower
-
-    for keyword in _NON_SKRIPSI_EXPLICIT_KEYWORDS:
-        skripsi_query = skripsi_query.replace(keyword, " ")
-
-    is_skripsi = _contains_any(skripsi_query, _SKRIPSI_KEYWORDS)
-
-    is_pi = _contains_any(query_lower, _PI_KEYWORDS_INSENSITIVE) or (
-        bool(raw_query) and _contains_any(raw_query, _PI_KEYWORDS_CASE_SENSITIVE)
-    )
-
-    is_kkp = _contains_any(query_lower, _KKP_KEYWORDS)
-
-    matched_sources: list[str] = []
-
-    if is_pi:
-        matched_sources.append(_SOURCE_PI)
-
-    if is_kkp:
-        matched_sources.append(_SOURCE_KKP)
-
-    if is_skripsi:
-        matched_sources.append(_SOURCE_SKRIPSI)
-
-    if is_non_skripsi_explicit:
-        matched_sources.append(_SOURCE_NON_SKRIPSI)
-
-    # Only apply a source filter when the query identifies
-    # exactly one domain.
+    matched_sources = [
+        source
+        for source, is_mentioned in (
+            # "PI" sendirian hanya dikenali bila ditulis kapital.
+            (
+                _SOURCE_PI,
+                _contains_any(query_lower, _PI_KEYWORDS) or _contains_any(raw_query, ("PI",)),
+            ),
+            (_SOURCE_KKP, _contains_any(query_lower, _KKP_KEYWORDS)),
+            (_SOURCE_SKRIPSI, _contains_any(without_non_skripsi, _SKRIPSI_KEYWORDS)),
+            (_SOURCE_NON_SKRIPSI, _contains_any(query_lower, _NON_SKRIPSI_KEYWORDS)),
+        )
+        if is_mentioned
+    ]
     if len(matched_sources) == 1:
         return matched_sources[0]
 
-    # Track names identify Non-Skripsi only when the query did not already
-    # name another guide explicitly. This prevents phrases such as
-    # "karya ilmiah pada skripsi" from overriding the explicit Skripsi domain.
+    # Nama jalur hanya berarti Non-Skripsi bila tidak ada panduan yang disebut. Jadi
+    # "karya ilmiah pada skripsi" tetap dianggap pertanyaan tentang Skripsi.
     if not matched_sources and _contains_any(query_lower, _NON_SKRIPSI_TRACK_KEYWORDS):
         return _SOURCE_NON_SKRIPSI
-
     return None
 
 
-def _contains_any(text: str, keywords: list[str]) -> bool:
-    """Return True when at least one keyword matches."""
-
-    return any(_matches_keyword(text, keyword) for keyword in keywords)
-
-
-def _detect_section(
-    query_lower: str, min_matches_for_filter: int = 2
-) -> tuple[str | None, SectionConfidence]:
-    """
-    Detect the most likely section.
-
-    A section filter is applied only when it has at least
-    `min_matches_for_filter` matching keywords.
-    """
-
+def _detect_section(query_lower: str) -> tuple[str | None, SectionConfidence]:
+    """Tentukan bab yang paling mungkin dimaksud beserta tingkat keyakinannya."""
+    # Bab yang disebut langsung, mis. "BAB II pada buku panduan KKP".
     explicit_chapters = set(re.findall(r"\bbab\s+(i{1,3}|iv|v)\b", query_lower))
-    if explicit_chapters and not re.search(r"\b(?:buku|panduan)\b", query_lower):
+    if explicit_chapters:
+        # Tanpa kata "buku"/"panduan", yang dimaksud bisa jadi bab pada naskah mahasiswa.
+        # Bila dua bab dibandingkan, keduanya harus tetap bisa ditemukan.
+        about_guide = re.search(r"\b(?:buku|panduan)\b", query_lower)
+        if not about_guide or len(explicit_chapters) > 1:
+            return None, "low"
+        return f"BAB {explicit_chapters.pop().upper()}", "high"
+
+    # Bab yang diduga dari kata kunci; max() memilih bab pertama bila jumlahnya seri.
+    match_counts = {
+        section: sum(_matches_keyword(query_lower, keyword) for keyword in keywords)
+        for section, keywords in _section_keywords().items()
+    }
+    best_section = max(match_counts, key=match_counts.__getitem__)
+    if match_counts[best_section] == 0:
         return None, "low"
-    if len(explicit_chapters) == 1:
-        return f"BAB {next(iter(explicit_chapters)).upper()}", "high"
-    if len(explicit_chapters) > 1:
-        return None, "low"  # A comparison must retain both chapters.
-
-    if not SECTION_KEYWORDS:
-        return None, "low"
-
-    matched_sections: list[tuple[str, int]] = []
-
-    for section, keywords in SECTION_KEYWORDS.items():
-        match_count = sum(1 for keyword in keywords if _matches_keyword(query_lower, keyword))
-
-        if match_count > 0:
-            matched_sections.append((section, match_count))
-
-    if not matched_sections:
-        return None, "low"
-
-    matched_sections.sort(key=lambda item: item[1], reverse=True)
-
-    best_section, best_count = matched_sections[0]
-
-    if best_count >= min_matches_for_filter:
-        return best_section, "high"
-
-    logger.debug(
-        "Section '{}' matched only {} keyword(s); " "skipping section filter for broader coverage",
-        best_section,
-        best_count,
-    )
-
-    return None, "medium"
-
-
-def _matches_keyword(text: str, keyword: str) -> bool:
-    """
-    Match a keyword against text.
-
-    Multi-word/hyphenated keywords use substring matching.
-    Single words use word-boundary matching.
-    """
-
-    if " " in keyword or "-" in keyword:
-        return keyword in text
-
-    return re.search(rf"\b{re.escape(keyword)}\b", text) is not None
+    if match_counts[best_section] < _MIN_SECTION_MATCHES:
+        return None, "medium"
+    return best_section, "high"
 
 
 def _resolve_section_filter(section: str | None, source: str | None) -> str | None:
-    """Return a section substring that is safe for the selected source.
-
-    The retrieval RPC performs a substring match. A bare Roman numeral is
-    therefore unsafe: ``BAB II`` also occurs at the beginning of ``BAB III``.
-    Use the shortest source-specific prefix that still separates chapters.
-    Skripsi also stores its front matter as individual labels such as
-    ``Kata Pengantar`` and ``Daftar Isi``, so ``Front Matter`` is not applied
-    to that source. A coarse filter is unsafe before a source is identified.
-    """
-
-    if section is None:
-        return None
-
-    source_independent_sections = {"Lampiran", "Surat Keputusan"}
-
-    if section in source_independent_sections:
+    """Ubah nama bab menjadi potongan teks yang aman untuk panduan terpilih."""
+    if section in _SHARED_SECTIONS:
         return section
-
-    filters_by_source = {
-        _SOURCE_PI: {
-            "Front Matter": "Front Matter",
-            "BAB I": "BAB I >",
-            "BAB II": "BAB II >",
-            "BAB III": "BAB III >",
-            "BAB IV": "BAB IV >",
-            "BAB V": "BAB V >",
-        },
-        _SOURCE_KKP: {
-            "Front Matter": "Front Matter",
-            "BAB I": "BAB I >",
-            "BAB II": "BAB II >",
-            "BAB III": "BAB III >",
-            "BAB IV": "BAB IV >",
-            "BAB V": "BAB V >",
-        },
-        _SOURCE_SKRIPSI: {
-            "BAB I": "BAB I Pendahuluan",
-            "BAB II": "BAB II >",
-            "BAB III": "BAB III >",
-            "BAB IV": "BAB IV >",
-            "BAB V": "BAB V >",
-        },
-        _SOURCE_NON_SKRIPSI: {
-            "Front Matter": "Front Matter",
-            "BAB I": "BAB I PENDAHULUAN",
-            "BAB II": "BAB II KETENTUAN UMUM",
-            "BAB III": "BAB III BENTUK TUGAS AKHIR NON SKRIPSI",
-            "BAB IV": "BAB IV PENJELASAN SISTEMATIKA PENULISAN LAPORAN",
-            "BAB V": "BAB V FORMAT DAN TATA CARA PENULISAN",
-        },
-    }
-
-    return filters_by_source.get(source, {}).get(section)
+    return _SECTION_FILTERS.get(source, {}).get(section)
 
 
-def _load_section_keywords(path: Path = _KEYWORDS_PATH) -> dict[str, list[str]]:
-    """
-    Load section keywords from YAML.
-
-    Keywords are normalized to lowercase and deduplicated
-    within each section.
-    """
-
-    if not path.exists():
-        logger.error("Section keywords file not found: {}", path)
-        return {}
-
-    try:
-        with path.open("r", encoding="utf-8") as file:
-            data = yaml.safe_load(file) or {}
-    except Exception as exc:
-        logger.error("Failed to load section keywords from {}: {}", path, exc)
-        return {}
-
-    if not isinstance(data, dict):
-        logger.error("Invalid section keywords format in {}: " "expected a mapping", path)
-        return {}
-
-    normalized: dict[str, list[str]] = {}
-
-    for section, keywords in data.items():
-        if not isinstance(section, str):
-            logger.warning("Skipping non-string section name: {!r}", section)
-            continue
-
-        if not isinstance(keywords, list):
-            logger.warning("Section '{}' has non-list value; skipping", section)
-            continue
-
-        normalized[section] = _normalize_keywords(keywords)
-
-    _warn_on_duplicate_keywords(normalized)
-
-    logger.info(
-        "Loaded section keywords from {}: " "{} sections, {} keywords total",
-        path.name,
-        len(normalized),
-        sum(len(keywords) for keywords in normalized.values()),
-    )
-
-    return normalized
+def _contains_any(text: str, keywords: tuple[str, ...]) -> bool:
+    return any(_matches_keyword(text, keyword) for keyword in keywords)
 
 
-def _normalize_keywords(keywords: list) -> list[str]:
-    """Normalize and deduplicate keywords within one section."""
-
-    seen: set[str] = set()
-    normalized: list[str] = []
-
-    for keyword in keywords:
-        if not isinstance(keyword, str):
-            continue
-
-        value = keyword.strip().lower()
-
-        if not value or value in seen:
-            continue
-
-        seen.add(value)
-        normalized.append(value)
-
-    return normalized
+def _matches_keyword(text: str, keyword: str) -> bool:
+    """Frasa dicocokkan sebagai potongan teks; satu kata harus muncul sebagai kata utuh."""
+    if " " in keyword or "-" in keyword:
+        return keyword in text
+    return re.search(rf"\b{re.escape(keyword)}\b", text) is not None
 
 
-def _warn_on_duplicate_keywords(mapping: dict[str, list[str]]) -> None:
-    """
-    Warn when a keyword belongs to multiple sections.
-
-    Overlapping keywords can make section filtering ambiguous.
-    """
-
-    keyword_to_sections: dict[str, list[str]] = {}
-
-    for section, keywords in mapping.items():
-        for keyword in keywords:
-            keyword_to_sections.setdefault(keyword, []).append(section)
-
-    duplicates = {
-        keyword: sections for keyword, sections in keyword_to_sections.items() if len(sections) > 1
-    }
-
-    if not duplicates:
-        return
-
-    logger.warning(
-        "{} keyword(s) appear in multiple sections " "(may cause classification ambiguity)",
-        len(duplicates),
-    )
-
-    for keyword, sections in list(duplicates.items())[:5]:
-        logger.warning("  '{}' → {}", keyword, sections)
-
-
-SECTION_KEYWORDS: dict[str, list[str]] = _load_section_keywords()
+@lru_cache(maxsize=1)
+def _section_keywords() -> dict[str, list[str]]:
+    """Daftar kata kunci (huruf kecil) untuk tiap bab dari config/section_keywords.yaml."""
+    return yaml.safe_load(_KEYWORDS_PATH.read_text(encoding="utf-8"))

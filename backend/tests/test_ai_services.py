@@ -78,7 +78,7 @@ class TestAIServices:
         assert result["error"] == "missing_session_id"
 
     @patch("src.services.ai_services.get_rag_generator")
-    @patch("src.retrieval.pipeline.run_retrieval")
+    @patch("src.services.ai_services.run_retrieval")
     def test_chat_rag_flow(self, mock_run_retrieval, mock_get_rag_generator):
         """Test standard RAG chat flow."""
         mock_retrieval_result = RetrievalResult(
@@ -130,7 +130,7 @@ class TestAIServices:
             assert result["error_type"] == "RuntimeError"
 
     @patch("src.services.ai_services.get_rag_generator")
-    @patch("src.retrieval.pipeline.run_retrieval")
+    @patch("src.services.ai_services.run_retrieval")
     def test_ambiguous_exam_waits_for_scope_then_resumes_original_question(
         self, mock_run_retrieval, mock_get_rag_generator
     ):
@@ -160,7 +160,7 @@ class TestAIServices:
         assert "KKP" in resolved
 
     @patch("src.services.ai_services.get_rag_generator")
-    @patch("src.retrieval.pipeline.run_retrieval")
+    @patch("src.services.ai_services.run_retrieval")
     def test_semhas_answers_with_ta_sources_before_asking_and_resumes_question(
         self, mock_run_retrieval, mock_get_rag_generator
     ):
@@ -201,7 +201,7 @@ class TestAIServices:
         assert mock_run_retrieval.call_args.kwargs["query"].endswith("Tugas Akhir Non Skripsi?")
 
     @patch("src.services.ai_services.get_rag_generator")
-    @patch("src.retrieval.pipeline.run_retrieval")
+    @patch("src.services.ai_services.run_retrieval")
     def test_pdd_without_ta_evidence_does_not_generate_using_kkp(
         self, mock_run_retrieval, mock_get_rag_generator
     ):

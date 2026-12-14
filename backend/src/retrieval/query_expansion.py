@@ -1,20 +1,19 @@
-"""Build lexical-search alternatives from terminology used in the guides.
+"""Perluas kueri pencarian kata kunci dengan istilah yang dipakai buku panduan.
 
-The vector query remains unchanged. For PostgreSQL full-text search, every
-expanded form keeps the complete user intent and is joined with ``OR``. This
-matters because ``websearch_to_tsquery`` treats ordinary whitespace as ``AND``;
-simply appending synonyms would make a query stricter instead of broader.
+Kueri vektor tidak diubah. Pada full-text search PostgreSQL, setiap variasi memuat
+pertanyaan secara utuh dan digabung dengan ``OR``. Ini penting karena
+``websearch_to_tsquery`` membaca spasi biasa sebagai ``AND``: menambahkan sinonim
+begitu saja justru mempersempit pencarian.
 """
 
 from __future__ import annotations
 
 import re
-
-from loguru import logger
+from typing import NamedTuple
 
 MAX_QUERY_VARIANTS = 8
 
-# The expansions below are terms that appear in the four current guidebooks.
+# Singkatan dan kepanjangannya, sesuai istilah yang muncul di keempat buku panduan.
 ACRONYM_EXPANSIONS: dict[str, tuple[str, ...]] = {
     "PI": ("Penulisan Ilmiah",),
     "KKP": ("Kuliah Kerja Praktik", "Kuliah Kerja Praktek"),
@@ -34,23 +33,11 @@ ACRONYM_EXPANSIONS: dict[str, tuple[str, ...]] = {
     "SWOT": ("Strength Weakness Opportunity Threat",),
 }
 
-# These abbreviations are safe to match regardless of letter case. PI and TA
-# remain uppercase-only because their lowercase forms occur naturally in text.
-CASE_INSENSITIVE_ACRONYMS = frozenset(
-    acronym for acronym in ACRONYM_EXPANSIONS if acronym not in {"PI", "TA"}
-)
+# "pi" dan "ta" huruf kecil bisa muncul wajar di kalimat, jadi hanya dikenali bila kapital.
+_UPPERCASE_ONLY = ("PI", "TA")
 
-_AMBIGUOUS_LONG_FORMS = {"lembar persetujuan"}
-
-LONG_FORM_TO_ACRONYM: dict[str, tuple[str, ...]] = {
-    long_form.lower(): (acronym,)
-    for acronym, long_forms in ACRONYM_EXPANSIONS.items()
-    for long_form in long_forms
-    if long_form.lower() not in _AMBIGUOUS_LONG_FORMS
-}
-
-# Student wording -> wording present in the documents. Each replacement is a
-# lexical alternative, never an assumed answer or numeric requirement.
+# Sebutan mahasiswa -> istilah di dokumen. Isinya hanya padanan kata, bukan jawaban
+# atau ketentuan angka.
 PHRASE_EQUIVALENTS: dict[str, tuple[str, ...]] = {
     "sidang skripsi": ("ujian pendadaran skripsi",),
     "sidang tugas akhir": ("ujian pendadaran",),
@@ -65,78 +52,63 @@ PHRASE_EQUIVALENTS: dict[str, tuple[str, ...]] = {
 }
 
 
-def expand_query_smart(question: str) -> str:
-    """Backward-compatible wrapper used by ``HybridSearcher``."""
+class _Rule(NamedTuple):
+    """Ganti teks yang cocok dengan `pattern`, kecuali pertanyaan sudah memuat `unless`."""
 
-    return expand_query(question)
+    pattern: re.Pattern[str]
+    replacement: str
+    unless: str | None = None
+
+
+def _phrase_pattern(phrase: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<!\w){re.escape(phrase)}(?!\w)", re.IGNORECASE)
+
+
+def _build_rules() -> list[_Rule]:
+    """Susun aturan penggantian; urutannya menentukan variasi mana yang didahulukan."""
+    rules = [
+        _Rule(
+            re.compile(rf"\b{acronym}\b", 0 if acronym in _UPPERCASE_ONLY else re.IGNORECASE),
+            long_form,
+        )
+        for acronym, long_forms in ACRONYM_EXPANSIONS.items()
+        for long_form in long_forms
+    ]
+    rules += [
+        _Rule(
+            _phrase_pattern(long_form),
+            acronym,
+            # Nama panduan "Tugas Akhir Non Skripsi" tidak disingkat menjadi "TA Non Skripsi".
+            unless="tugas akhir non skripsi" if acronym == "TA" else None,
+        )
+        for acronym, long_forms in ACRONYM_EXPANSIONS.items()
+        for long_form in long_forms
+        if long_form != "Lembar Persetujuan"  # Bisa juga berarti lembar persetujuan ujian.
+    ]
+    # Frasa panjang didahulukan, sehingga "sidang skripsi" diproses sebelum "sidang".
+    rules += [
+        _Rule(_phrase_pattern(phrase), equivalent, unless=equivalent.casefold())
+        for phrase in sorted(PHRASE_EQUIVALENTS, key=len, reverse=True)
+        for equivalent in PHRASE_EQUIVALENTS[phrase]
+    ]
+    return rules
+
+
+_RULES = _build_rules()
 
 
 def expand_query(question: str) -> str:
-    """Return OR-ed lexical variants while preserving the complete question."""
-
-    if not question:
-        return question
-
+    """Gabungkan pertanyaan asli dengan variasi istilahnya memakai OR."""
+    lowered = question.casefold()
     variants = [question.strip()]
-    question_lower = question.lower()
-
-    for acronym, long_forms in ACRONYM_EXPANSIONS.items():
-        case_sensitive = acronym not in CASE_INSENSITIVE_ACRONYMS
-        for long_form in long_forms:
-            _append_variant(
-                variants,
-                _replace_token(question, acronym, long_form, case_sensitive=case_sensitive),
-            )
-
-    for long_form, acronyms in LONG_FORM_TO_ACRONYM.items():
-        # Do not shorten the domain name "Tugas Akhir Non Skripsi" to TA.
-        if long_form == "tugas akhir" and "tugas akhir non skripsi" in question_lower:
+    seen = {variants[0].casefold()}
+    for rule in _RULES:
+        if rule.unless and rule.unless in lowered:
             continue
-
-        for acronym in acronyms:
-            _append_variant(variants, _replace_phrase(question, long_form, acronym))
-
-    # Prefer longer phrases so "sidang skripsi" is handled before "sidang".
-    for phrase in sorted(PHRASE_EQUIVALENTS, key=len, reverse=True):
-        for equivalent in PHRASE_EQUIVALENTS[phrase]:
-            if equivalent.casefold() in question.casefold():
-                continue
-            _append_variant(variants, _replace_phrase(question, phrase, equivalent))
-
+        variant = " ".join(rule.pattern.sub(rule.replacement, question, count=1).split())
+        if rule.pattern.search(question) and variant.casefold() not in seen:
+            variants.append(variant)
+            seen.add(variant.casefold())
     if len(variants) == 1:
         return question
-
-    expanded = " OR ".join(variants)
-    logger.debug(
-        "Lexical query expansion created {} alternative(s): {}", len(variants) - 1, variants[1:]
-    )
-    return expanded
-
-
-def _append_variant(variants: list[str], candidate: str | None) -> None:
-    """Append one normalized, unique alternative within the safety cap."""
-
-    if candidate is None or len(variants) >= MAX_QUERY_VARIANTS:
-        return
-
-    normalized = re.sub(r"\s+", " ", candidate).strip()
-    existing = {variant.casefold() for variant in variants}
-    if normalized and normalized.casefold() not in existing:
-        variants.append(normalized)
-
-
-def _replace_token(text: str, token: str, replacement: str, *, case_sensitive: bool) -> str | None:
-    """Replace one complete token and return a changed query variant."""
-
-    flags = 0 if case_sensitive else re.IGNORECASE
-    replaced, count = re.subn(rf"\b{re.escape(token)}\b", replacement, text, count=1, flags=flags)
-    return replaced if count else None
-
-
-def _replace_phrase(text: str, phrase: str, replacement: str) -> str | None:
-    """Replace one complete phrase case-insensitively."""
-
-    replaced, count = re.subn(
-        rf"(?<!\w){re.escape(phrase)}(?!\w)", replacement, text, count=1, flags=re.IGNORECASE
-    )
-    return replaced if count else None
+    return " OR ".join(variants[:MAX_QUERY_VARIANTS])

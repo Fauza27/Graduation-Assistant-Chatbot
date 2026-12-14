@@ -35,6 +35,7 @@ SOURCE_FILES = (
     "src/retrieval/parent_child.py",
     "src/retrieval/pipeline.py",
     "src/retrieval/reranker.py",
+    "src/retrieval/retrieval_trace.py",
     "src/generation/chain.py",
     "src/generation/memory.py",
     "src/generation/summarizer.py",

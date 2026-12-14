@@ -9,7 +9,7 @@ def test_pairs_include_distinct_headings_and_preserve_document_content():
         "section": "Persyaratan",
         "content": "Tiga syarat",
     }
-    pairs, truncated = reranker._build_pairs("Syarat?", [document], "content")
+    pairs, truncated = reranker._build_pairs("Syarat?", [document])
     assert pairs == [["Syarat?", "Ketentuan Profesional\n\nPersyaratan\n\nTiga syarat"]]
     assert document["content"] == "Tiga syarat"
     assert truncated == 0
@@ -24,7 +24,6 @@ def test_metadata_input_stays_within_limit_and_handles_missing_headings():
             {"title": "Judul", "section": "Judul", "content": "x" * 50},
             {"title": None, "section": "", "content": "isi"},
         ],
-        "content",
     )
     assert pairs[0][1] == "Judul\n\n" + "x" * 13
     assert pairs[1][1] == "isi"
@@ -48,7 +47,7 @@ def test_pairs_prioritize_matched_child_instead_of_parent_start():
         ],
     }
 
-    pairs, truncated = reranker._build_pairs("Bagaimana alurnya?", [document], "content")
+    pairs, truncated = reranker._build_pairs("Bagaimana alurnya?", [document])
 
     rerank_text = pairs[0][1]
     assert "Mahasiswa mendaftar setelah proposal disetujui." in rerank_text
@@ -71,7 +70,7 @@ def test_long_child_uses_query_relevant_window():
     }
 
     pairs, truncated = reranker._build_pairs(
-        "Apa yang dicantumkan sebagai sumber kecocokan?", [document], "content"
+        "Apa yang dicantumkan sebagai sumber kecocokan?", [document]
     )
 
     assert late_fact in pairs[0][1]

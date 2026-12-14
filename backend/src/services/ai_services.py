@@ -23,14 +23,7 @@ from config.settings import get_settings
 from src.generation.chain import get_rag_generator
 from src.generation.memory import ConversationMemory
 from src.generation.summarizer import get_conversation_summarizer
-from src.monitoring.context import (
-    clear_current,
-    end_stage,
-    get_current,
-    new_collector,
-    set_field,
-    start_stage,
-)
+from src.monitoring.context import clear_current, get_current, new_collector, set_field, stage
 from src.monitoring.errors import (
     OpenAIServiceError,
     RequestDeadlineExceeded,
@@ -41,7 +34,11 @@ from src.monitoring.errors import (
 from src.monitoring.pipeline_snapshot import capture_pipeline_snapshot
 from src.monitoring.tracing import trace_span
 from src.monitoring.writer import persist_metrics
+from src.retrieval.hybrid_search import get_hybrid_searcher
+from src.retrieval.parent_child import get_parent_child_fetcher
+from src.retrieval.pipeline import run_retrieval
 from src.retrieval.query_planner import TA_GUIDE_FOLLOW_UP, QueryPlan, build_query_plan
+from src.retrieval.reranker import CrossEncoderReranker
 from src.retrieval.source_utils import detect_panduan_type, pdf_page_indices, printed_page_labels
 from src.security.content_safety import text_for_log
 from src.services.retrieval_cache import RevisionedRetrievalCache
@@ -228,9 +225,8 @@ def _prepare_query_plan_and_memory(
     """
     Buat query plan memakai memory lama, lalu catat pertanyaan terbaru.
     """
-    start_stage("session_load")
-    memory = get_or_create_memory(session_id, mahasiswa_id=mahasiswa_id)
-    end_stage()
+    with stage("session_load"):
+        memory = get_or_create_memory(session_id, mahasiswa_id=mahasiswa_id)
     # Work on a detached state. Retrieval/generation errors must not leave a
     # pending question in the live cache or alter the next turn's context.
     memory = ConversationMemory.from_dict(
@@ -240,11 +236,8 @@ def _prepare_query_plan_and_memory(
         summary_max_tokens=memory.summary_max_tokens,
     )
 
-    start_stage("reformulation")
-    try:
+    with stage("reformulation"):
         plan = build_query_plan(question, memory)
-    finally:
-        end_stage()
     set_field(rewrite_method=plan.rewrite_method.value)
     settings = get_settings()
     set_field(
@@ -355,7 +348,6 @@ def _get_retrieval_documents(plan: QueryPlan, collector: Any) -> list[dict]:
         return cached_entry.documents
 
     logger.info("🔍 [Cache Miss] Running retrieval for: '{}'", text_for_log(plan.resolved_query))
-    from src.retrieval.pipeline import run_retrieval
 
     with trace_span(
         "rag.retrieval",
@@ -408,10 +400,9 @@ def _generate_answer(
     ta_guide_unselected: bool = False,
 ) -> dict[str, Any]:
     """Generate answer from LLM with retrieved context and conversation history."""
-    start_stage("generation")
     started_at = time.perf_counter()
     try:
-        with trace_span("rag.generation", document_count=len(retrieval_docs)):
+        with stage("generation"), trace_span("rag.generation", document_count=len(retrieval_docs)):
             result = get_rag_generator().generate(
                 question=question,
                 resolved_question=resolved_question,
@@ -422,8 +413,6 @@ def _generate_answer(
             )
     except Exception as exc:
         raise OpenAIServiceError("Layanan pembuat jawaban tidak tersedia") from exc
-    finally:
-        end_stage()
 
     elapsed = time.perf_counter() - started_at
     logger.info("[session={}] Generation time [⏱️ {:.2f}s]", session_id, elapsed)
@@ -477,8 +466,7 @@ def _persist_conversation(
 
     _compact_memory_if_needed(memory)
 
-    start_stage("db_save")
-    try:
+    with stage("db_save"):
         _save_memory_if_needed(session_id, memory, channel=channel, mahasiswa_id=mahasiswa_id)
         get_session_store_strategy().log_chat_interaction(
             user_id=str(mahasiswa_id or session_id),
@@ -486,8 +474,6 @@ def _persist_conversation(
             question=question,
             answer=answer,
         )
-    finally:
-        end_stage()
 
 
 def _compact_memory_if_needed(memory: ConversationMemory) -> None:
@@ -585,45 +571,21 @@ def preload_models() -> None:
     try:
         # Cross-encoder tidak perlu dimuat saat ablation tanpa reranking.
         if get_settings().reranker_enabled:
-            from src.retrieval.reranker import CrossEncoderReranker
-
             logger.info("Pre-warming: CrossEncoder")
             CrossEncoderReranker().warmup()
 
         # 2. Preload Embedding Model — via cached singleton
         logger.info("Pre-warming: Embedding Model")
-        _get_hybrid_searcher().warmup()
+        get_hybrid_searcher().warmup()
 
         # 3. Pastikan ParentChildFetcher juga diinisialisasi sekarang
         # (tidak perlu warmup, tapi cached init menghindari cold-start pertama kali)
-        _get_parent_child_fetcher()
+        get_parent_child_fetcher()
 
         t1 = time.time()
         logger.info("✅ AI models pre-warmed successfully in {:.2f}s", t1 - t0)
     except Exception as exc:
         logger.error("Failed to pre-warm models: {}", exc)
-
-
-# Cached factory functions for retrieval components
-# Menghindari overhead TCP+TLS handshake baru di setiap panggilan run_retrieval().
-# Pola ini konsisten dengan @lru_cache yang sudah dipakai di get_llm(),
-# get_intent_classifier(), dan _get_default_llm() di modul lain.
-
-
-@functools.lru_cache(maxsize=1)
-def _get_hybrid_searcher():
-    """Cached singleton HybridSearcher — reuse koneksi Supabase & OpenAI Embeddings."""
-    from src.retrieval.hybrid_search import HybridSearcher
-
-    return HybridSearcher()
-
-
-@functools.lru_cache(maxsize=1)
-def _get_parent_child_fetcher():
-    """Cached singleton ParentChildFetcher — reuse koneksi Supabase."""
-    from src.retrieval.parent_child import ParentChildFetcher
-
-    return ParentChildFetcher()
 
 
 def clear_session(session_id: str) -> bool:

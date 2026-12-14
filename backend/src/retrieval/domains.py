@@ -1,6 +1,27 @@
-"""Academic domains explicitly named by a student, without guessing from topics."""
+"""Nama keempat panduan dan cara mengenalinya dari kalimat mahasiswa."""
 
 import re
+
+# Nama baku panduan -> kode yang disimpan pada kolom `domain` di basis data.
+GUIDE_CODES = {
+    "Penulisan Ilmiah": "PI",
+    "KKP": "KKP",
+    "Skripsi": "SKRIPSI",
+    "Tugas Akhir Non Skripsi": "NON_SKRIPSI",
+}
+
+# Istilah jalur TA Non-Skripsi (karya ilmiah, profesional, wirausaha). Dipakai hanya bila
+# pertanyaan tidak menyebut nama panduan mana pun.
+NON_SKRIPSI_TRACK_TERMS = (
+    "karya ilmiah",
+    "prosiding",
+    "jalur profesional",
+    "pekerja profesional",
+    "it profesional",
+    "wirausaha",
+    "startup",
+    "business model canvas",
+)
 
 # Pola regex nama panduan yang disebut eksplisit oleh mahasiswa.
 # Urutan penting: Non-Skripsi diperiksa lebih dulu agar kata "skripsi" di dalam "non skripsi"
@@ -19,7 +40,7 @@ DOMAIN_PATTERNS = {
 # Mengembalikan daftar panduan yang disebut. Setiap pola yang cocok dihapus dari teks sebelum
 # pola berikutnya diperiksa, agar satu sebutan tidak dihitung dua kali.
 def explicit_domains(text: str) -> tuple[str, ...]:
-    """Avoid interpreting the word 'skripsi' inside Non-Skripsi twice."""
+    """Daftar panduan yang disebut eksplisit, tanpa menebak dari topik pertanyaan."""
     remaining = text
     domains = []
     for domain, pattern in DOMAIN_PATTERNS.items():

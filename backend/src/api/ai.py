@@ -8,13 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from config.settings import get_settings
 from src.auth.jwt_utils import verify_access_token
-from src.monitoring.context import (
-    RequestMetricsCollector,
-    clear_current,
-    end_stage,
-    new_collector,
-    start_stage,
-)
+from src.monitoring.context import RequestMetricsCollector, clear_current, new_collector, stage
 from src.monitoring.errors import (
     OpenAIServiceError,
     RetrievalError,
@@ -138,13 +132,12 @@ async def chat_endpoint(body: ChatRequest, request: Request):
     """
     # Langkah 1: buku catatan monitoring untuk request ini
     collector = _start_request_collector(body, request)
-    start_stage("validation")
     try:
-        # Langkah 2: siapa yang bertanya?
-        mahasiswa_id, username = _identify_user(body, request)
+        # Langkah 2: siapa yang bertanya? (kuota dan chat tidak dihitung sebagai "validation")
+        with stage("validation"):
+            mahasiswa_id, username = _identify_user(body, request)
         collector.mahasiswa_id = mahasiswa_id
         collector.username = username
-        end_stage()  # menutup "validation" — kuota & chat_service TIDAK dihitung sebagai validation
 
         # Langkah 3: cek kuota + jalankan chat di thread terpisah dengan batas waktu
         result = await _run_chat_with_deadline(body, mahasiswa_id, username)
