@@ -36,7 +36,7 @@ fixtures for external services.
   domain module.
 - Prefer standard collections and small functions over a new abstraction.
 - Name functions after their observable responsibility, such as
-  `_build_sources` or `_persist_error_metrics`.
+  `build_query_plan` or `_persist_error_metrics`.
 - Close an opened monitoring stage with `finally` when the guarded operation
   can raise.
 - Do not log raw secrets, tokens, or full sensitive user content.
