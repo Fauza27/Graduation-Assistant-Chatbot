@@ -30,6 +30,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const isKnowledgeBaseRoute = pathname === '/admin/dashboard';
   const drawerOpen = isMobileViewport && isMobileOpen;
   const isMonitoringRoute = pathname === '/admin/dashboard/monitoring';
+  const isScrollRoute = pathname === '/admin/dashboard/pedoman';
   const pageTitle = PAGE_TITLES[pathname] ?? 'Kelola Knowledge Base';
 
   useEffect(() => {
@@ -145,7 +146,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </header>
           )}
           <div
-            className={`${styles.content} ${isMonitoringRoute ? styles.monitoringContent : ''}`}
+            className={`${styles.content} ${isMonitoringRoute ? styles.monitoringContent : ''} ${isScrollRoute ? styles.scrollContent : ''}`}
           >
             {isMobileViewport && isKnowledgeBaseRoute ? (
               <MobileKnowledgeShell />

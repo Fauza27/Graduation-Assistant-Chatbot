@@ -933,3 +933,15 @@ svg:not(.brand-mark) {
 
 .bot-text h3 { font-size: 16px; font-weight: 700; margin-top: 16px; margin-bottom: 8px; }
 .bot-text p + p { margin-top: 12px; }
+
+/* Tabel pada jawaban (GFM) */
+.bot-text .table-wrap { margin: 12px 0; overflow-x: auto; }
+.bot-text table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.bot-text th, .bot-text td {
+  border: 1px solid var(--gray-200);
+  padding: 7px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.bot-text thead th { background: var(--gray-100); font-weight: 700; }
+.bot-text tbody tr:nth-child(even) { background: var(--purple-soft); }

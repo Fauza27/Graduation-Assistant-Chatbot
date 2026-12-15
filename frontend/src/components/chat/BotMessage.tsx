@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { Check, Copy, FileText } from 'lucide-react';
 import type { ChatMessage, CitationSource } from '@/lib/store';
 
@@ -37,8 +38,10 @@ export default function BotMessage({ message, onOpenSource, onCopyError }: {
       <div className="msg-col">
         <div className="bot-text">
           <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
             components={{
               a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+              table: ({ children }) => <div className="table-wrap"><table>{children}</table></div>,
             }}
           >
             {message.text}
