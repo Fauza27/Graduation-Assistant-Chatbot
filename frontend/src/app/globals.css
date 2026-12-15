@@ -300,6 +300,27 @@ svg:not(.brand-mark) {
 }
 .nav-section-header .icon-sm { transition: transform .18s ease; color: var(--gray-400); }
 .nav-section-header.collapsed .icon-sm { transform: rotate(-90deg); }
+.nav-section-history { margin-top: 10px; }
+.nav-section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  color: var(--gray-400);
+  text-transform: uppercase;
+}
+.nav-section-link {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--purple-primary-active);
+}
+.nav-section-link:hover { text-decoration: underline; }
+.history-empty { padding: 4px 12px; font-size: 12.5px; color: var(--gray-400); }
 .nav-section-list {
   display: flex;
   flex-direction: column;

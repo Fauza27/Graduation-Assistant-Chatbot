@@ -1,14 +1,18 @@
 'use client';
 // Komponen: sidebar navigasi area mahasiswa.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { ChevronDown, Clock, File, LogOut, Plus, User, X } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
+import { ChevronDown, File, LogOut, MessageSquare, Plus, User, X } from 'lucide-react';
 import BrandMark from '@/components/BrandMark';
+import { fetchSessionDetails, fetchSessions } from '@/lib/api';
+import type { SessionItem } from '@/lib/api';
 import { logout } from '@/lib/auth';
 import { DOCUMENTS } from '@/lib/documentSources';
 import { useAppStore } from '@/lib/store';
+
+const RECENT_LIMIT = 20;
 
 export default function Sidebar({ onNewChat, onNavigate }: {
   onNewChat: () => void;
@@ -16,12 +20,41 @@ export default function Sidebar({ onNewChat, onNavigate }: {
   onNavigate: () => void;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [isDocListOpen, setIsDocListOpen] = useState(true);
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const isSidebarOpen = useAppStore((state) => state.isSidebarOpen);
   const setSidebarOpen = useAppStore((state) => state.setSidebarOpen);
   const isDocPanelOpen = useAppStore((state) => state.isDocPanelOpen);
   const activeDoc = useAppStore((state) => state.activeDoc);
   const openDocument = useAppStore((state) => state.openDocument);
+  const activeSessionId = useAppStore((state) => state.session_id);
+  const openSession = useAppStore((state) => state.openSession);
+
+  // Muat ulang daftar riwayat tiap pindah halaman agar chat baru ikut tampil.
+  useEffect(() => {
+    let active = true;
+    fetchSessions()
+      .then((data) => { if (active) setSessions(data.sessions); })
+      .catch(() => { if (active) setSessions([]); });
+    return () => { active = false; };
+  }, [pathname, activeSessionId]);
+
+  const handleOpenSession = async (id: string) => {
+    if (openingId) return;
+    setOpeningId(id);
+    try {
+      const { messages } = await fetchSessionDetails(id);
+      openSession(id, messages);
+      router.push('/chat');
+      onNavigate();
+    } catch {
+      // Biarkan pengguna mencoba lagi; galat sudah tampil di halaman riwayat penuh.
+    } finally {
+      setOpeningId(null);
+    }
+  };
 
   return (
     <>
@@ -48,15 +81,6 @@ export default function Sidebar({ onNewChat, onNavigate }: {
         </button>
 
         <nav className="sidebar-nav">
-          <Link
-            href="/riwayat"
-            className={`nav-item ${pathname === '/riwayat' ? 'active' : ''}`}
-            onClick={onNavigate}
-          >
-            <Clock className="icon" />
-            Riwayat Chat
-          </Link>
-
           <div className="nav-section">
             <button
               className={`nav-section-header ${isDocListOpen ? '' : 'collapsed'}`}
@@ -85,6 +109,33 @@ export default function Sidebar({ onNewChat, onNavigate }: {
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="nav-section nav-section-history">
+            <div className="nav-section-bar">
+              <span>RIWAYAT CHAT</span>
+              <Link href="/riwayat" className="nav-section-link" onClick={onNavigate}>
+                Lihat semua
+              </Link>
+            </div>
+            <div className="nav-section-list">
+              {sessions.length === 0 ? (
+                <p className="history-empty">Belum ada percakapan.</p>
+              ) : (
+                sessions.slice(0, RECENT_LIMIT).map((session) => (
+                  <button
+                    key={session.session_id}
+                    className={`doc-item ${activeSessionId === session.session_id ? 'active' : ''}`}
+                    onClick={() => handleOpenSession(session.session_id)}
+                    disabled={openingId !== null}
+                    title={session.title}
+                  >
+                    <span className="doc-icon"><MessageSquare /></span>
+                    <span className="truncate">{session.title}</span>
+                  </button>
+                ))
+              )}
+            </div>
           </div>
         </nav>
 
