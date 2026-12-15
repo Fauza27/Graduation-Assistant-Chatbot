@@ -1,110 +1,44 @@
-"""Utilities for detecting academic guide type from document metadata."""
+"""Kenali panduan dan halaman dari metadata dokumen."""
 
 from __future__ import annotations
 
 import re
-from typing import Any, Literal, Mapping
+from collections.abc import Mapping
+from typing import Any, Literal
+
+PanduanType = Literal["PI", "KKP", "SKRIPSI", "NON_SKRIPSI"]
+
+# Penanda pada nama sumber. Non-Skripsi diperiksa lebih dulu karena namanya memuat "skripsi".
+_SOURCE_MARKERS: tuple[tuple[PanduanType, tuple[str, ...]], ...] = (
+    ("NON_SKRIPSI", ("non-skripsi", "non skripsi")),
+    ("SKRIPSI", ("skripsi",)),
+    ("KKP", ("kkp", "kuliah kerja")),
+    ("PI", ("pi", "penulisan ilmiah", "penulisan imliah")),
+)
+# Awalan id dokumen; id lain (mis. "parent-2-1") berasal dari panduan PI.
+_ID_PREFIXES: tuple[tuple[PanduanType, tuple[str, ...]], ...] = (
+    ("NON_SKRIPSI", ("parent-non-skripsi", "non-skripsi-")),
+    ("SKRIPSI", ("parent-skripsi", "skripsi-")),
+    ("KKP", ("parent-kkp", "kkp-")),
+)
 
 
-PanduanType = Literal[
-    "PI",
-    "KKP",
-    "SKRIPSI",
-    "NON_SKRIPSI",
-]
+def detect_panduan_type(meta: Mapping[str, Any] | None) -> PanduanType:
+    """Tentukan panduan dari kolom domain, lalu nama sumber, lalu awalan id; bawaannya PI."""
+    meta = meta or {}
+    domain = str(meta.get("domain") or "").upper().strip()
+    if domain in ("PI", "KKP", "SKRIPSI", "NON_SKRIPSI"):
+        return domain
 
+    source = str(meta.get("source") or "").lower()
+    for guide, markers in _SOURCE_MARKERS:
+        if any(marker in source for marker in markers):
+            return guide
 
-def detect_panduan_type(
-    meta: Mapping | None,
-) -> PanduanType:
-    """
-    Detect the academic guide type from document metadata.
-
-    Detection priority:
-        1. domain
-        2. source
-        3. parent_id / id
-        4. PI fallback
-    """
-
-    if not meta:
-        return "PI"
-
-    # Explicit domain field
-    domain = str(
-        meta.get("domain") or ""
-    ).upper().strip()
-
-    if domain in {
-        "PI",
-        "KKP",
-        "SKRIPSI",
-        "NON_SKRIPSI",
-    }:
-        return domain 
-
-    # Source name
-    source = str(
-        meta.get("source") or ""
-    ).lower()
-
-    if source:
-        if (
-            "non-skripsi" in source
-            or "non skripsi" in source
-        ):
-            return "NON_SKRIPSI"
-
-        if "skripsi" in source:
-            return "SKRIPSI"
-
-        if (
-            "kkp" in source
-            or "kuliah kerja" in source
-        ):
-            return "KKP"
-
-        if (
-            "pi" in source
-            or "penulisan ilmiah" in source
-            or "penulisan imliah" in source
-        ):
-            return "PI"
-
-    # ID prefix
-    identifier = str(
-        meta.get("parent_id")
-        or meta.get("id")
-        or ""
-    ).lower()
-
-    normalized_id = identifier.replace("_", "-")
-
-    if (
-        normalized_id.startswith("parent-non-skripsi")
-        or normalized_id.startswith("non-skripsi-")
-    ):
-        return "NON_SKRIPSI"
-
-    if (
-        normalized_id.startswith("parent-skripsi")
-        or normalized_id.startswith("skripsi-")
-    ):
-        return "SKRIPSI"
-
-    if (
-        normalized_id.startswith("parent-kkp")
-        or normalized_id.startswith("kkp-")
-    ):
-        return "KKP"
-
-    if (
-        normalized_id.startswith("parent-pi")
-        or normalized_id.startswith("pi-")
-        or normalized_id.startswith("parent-")
-    ):
-        return "PI"
-
+    identifier = str(meta.get("parent_id") or meta.get("id") or "").lower().replace("_", "-")
+    for guide, prefixes in _ID_PREFIXES:
+        if identifier.startswith(prefixes):
+            return guide
     return "PI"
 
 
@@ -114,34 +48,24 @@ PRINTED_TO_PDF_OFFSET = 9
 _PAGE_RANGE = re.compile(r"^\s*(\d+)\s*(?:[-\u2013]\s*(\d+))?\s*$")
 
 
-def printed_page_labels(meta: Mapping | None) -> list[str]:
-    """Return printed page labels stored with a chunk, matched pages first."""
-    if not meta:
-        return []
-    pages: Any = meta.get("matched_pages") or meta.get("pages") or []
+def printed_page_labels(meta: Mapping[str, Any] | None) -> list[str]:
+    """Label halaman tercetak sebuah dokumen; halaman child yang cocok didahulukan."""
+    meta = meta or {}
+    pages = meta.get("matched_pages") or meta.get("pages") or []
     if isinstance(pages, (str, int)):
         pages = [pages]
-    labels: list[str] = []
-    for page in pages:
-        label = str(page).strip()
-        if label and label not in labels:
-            labels.append(label)
-    return labels
+    labels = (str(page).strip() for page in pages)
+    return list(dict.fromkeys(label for label in labels if label))
 
 
 def pdf_page_indices(labels: list[str]) -> list[int]:
-    """Convert numeric printed labels (e.g. "7" or "17-19") to PDF page indices."""
-    indices: list[int] = []
-    for label in labels:
-        match = _PAGE_RANGE.match(label)
-        if not match:
-            continue
-        index = int(match.group(1)) + PRINTED_TO_PDF_OFFSET
-        if index not in indices:
-            indices.append(index)
-    return indices
+    """Nomor halaman PDF dari label tercetak ("7" atau "17-19"); label non-angka dilewati."""
+    matches = (_PAGE_RANGE.match(label) for label in labels)
+    return list(
+        dict.fromkeys(int(match.group(1)) + PRINTED_TO_PDF_OFFSET for match in matches if match)
+    )
 
 
 def format_printed_pages(labels: list[str]) -> str:
-    """Format printed page labels for prompts and citation cards."""
+    """Gabungkan label halaman untuk prompt dan kartu sumber."""
     return ", ".join(label.replace("-", "\u2013") for label in labels)

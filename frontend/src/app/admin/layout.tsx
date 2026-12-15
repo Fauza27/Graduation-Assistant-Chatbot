@@ -1,4 +1,5 @@
 'use client';
+// Tata letak area admin (sidebar dan penjagaan autentikasi).
 
 import './admin.css';
 import { useEffect, useRef, useState } from 'react';
@@ -10,11 +11,12 @@ import AdminSidebar from '@/components/admin/AdminSidebar';
 import MobileKnowledgeShell from '@/components/admin/MobileKnowledgeShell';
 import styles from './adminShell.module.css';
 
-export default function AdminLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+const PAGE_TITLES: Record<string, string> = {
+  '/admin/dashboard/monitoring': 'Monitoring',
+  '/admin/dashboard/research': 'Penelaahan Pertanyaan',
+};
+
+export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const tree = useAdminStore((state) => state.tree);
@@ -27,38 +29,29 @@ export default function AdminLayout({
   const isLoginPage = pathname === '/admin/login';
   const isKnowledgeBaseRoute = pathname === '/admin/dashboard';
   const drawerOpen = isMobileViewport && isMobileOpen;
-  const pageTitle = pathname?.includes('/monitoring')
-    ? 'Monitoring'
-    : pathname?.endsWith('/research')
-      ? 'Penelaahan Pertanyaan'
-      : 'Kelola Knowledge Base';
+  const isMonitoringRoute = pathname === '/admin/dashboard/monitoring';
+  const isScrollRoute = pathname === '/admin/dashboard/pedoman';
+  const pageTitle = PAGE_TITLES[pathname] ?? 'Kelola Knowledge Base';
 
   useEffect(() => {
     if (isLoginPage) return;
     let cancelled = false;
-    const initialize = async () => {
-      try {
-        const token = getAdminToken() || (await refreshAdminToken());
+    const loadToken = async () => getAdminToken() || refreshAdminToken();
+    loadToken()
+      .catch(() => null)
+      .then((token) => {
         if (cancelled) return;
-        if (!token) {
-          router.replace('/admin/login');
-          return;
-        }
-        setAuthenticated(true);
-      } catch {
-        if (!cancelled) router.replace('/admin/login');
-      }
-    };
-    void initialize();
+        if (token) setAuthenticated(true);
+        else router.replace('/admin/login');
+      });
     return () => {
       cancelled = true;
     };
   }, [isLoginPage, router]);
 
   useEffect(() => {
-    if (!isLoginPage && authenticated && isKnowledgeBaseRoute && !tree)
-      void fetchTree();
-  }, [isLoginPage, authenticated, isKnowledgeBaseRoute, tree, fetchTree]);
+    if (authenticated && isKnowledgeBaseRoute && !tree) void fetchTree();
+  }, [authenticated, isKnowledgeBaseRoute, tree, fetchTree]);
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 767px)');
@@ -104,7 +97,7 @@ export default function AdminLayout({
     };
   }, [drawerOpen]);
 
-  if (isLoginPage) return <>{children}</>;
+  if (isLoginPage) return children;
   if (!authenticated)
     return (
       <div className={styles.loading} role="status">
@@ -119,10 +112,9 @@ export default function AdminLayout({
         tabIndex={-1}
         aria-label="Tutup navigasi admin"
         className={`sidebar-overlay ${drawerOpen ? 'show' : ''}`}
-        style={{ border: 0, padding: 0 }}
         onClick={() => setIsMobileOpen(false)}
       />
-      <div className="app show">
+      <div className="app">
         <aside
           ref={sidebarRef}
           className={`sidebar ${isMobileViewport ? (drawerOpen ? 'open' : 'collapsed') : ''}`}
@@ -137,7 +129,7 @@ export default function AdminLayout({
             }
           />
         </aside>
-        <main className="main-panel" id="mainPanel" inert={drawerOpen}>
+        <main className="main-panel" inert={drawerOpen}>
           {isMobileViewport && (
             <header className={styles.mobileHeader}>
               <button
@@ -154,13 +146,11 @@ export default function AdminLayout({
             </header>
           )}
           <div
-            className={`${styles.content} ${pathname?.includes('/monitoring') ? styles.monitoringContent : ''}`}
+            className={`${styles.content} ${isMonitoringRoute ? styles.monitoringContent : ''} ${isScrollRoute ? styles.scrollContent : ''}`}
           >
             {isMobileViewport && isKnowledgeBaseRoute ? (
               <MobileKnowledgeShell />
-            ) : (
-              children
-            )}
+            ) : children}
           </div>
         </main>
       </div>

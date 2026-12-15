@@ -1,193 +1,140 @@
-"use client";
+'use client';
+// Komponen: dialog status proses embedding ulang.
 
-import { useState, useEffect, useRef } from "react";
-import { AlertCircle, CheckCircle2, X } from "lucide-react";
-import { triggerReembed, getEditStatus } from "@/lib/adminApi";
-import { EmbeddingStatus, EditLogStatus } from "@/lib/adminTypes";
+import { useEffect, useEffectEvent, useState } from 'react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { getEditStatus, triggerReembed } from '@/lib/adminApi';
+import type { EditLogStatus } from '@/lib/adminTypes';
+import { errorMessage } from '@/lib/errors';
 
-interface ReembedStatusModalProps {
+const POLL_INTERVAL_MS = 1500;
+
+/** `step` = jumlah langkah yang sudah selesai; langkah berikutnya sedang berjalan. */
+const STATUS_VIEW: Record<EditLogStatus | 'starting', { label: string; badge: string; progress: number; step: number }> = {
+  starting: { label: 'Memulai', badge: 'status-info', progress: 14, step: 0 },
+  pending: { label: 'Dalam antrean', badge: 'status-info', progress: 40, step: 0 },
+  processing: { label: 'Memproses', badge: 'status-info', progress: 72, step: 1 },
+  success: { label: 'Selesai', badge: 'status-success', progress: 100, step: 3 },
+  failed: { label: 'Gagal', badge: 'status-danger', progress: 100, step: 0 },
+};
+
+const STEPS = [
+  { title: 'Dalam Antrean', desc: 'Perubahan tersimpan, menunggu giliran diproses.' },
+  { title: 'Menghasilkan Embedding', desc: 'Menghubungi AI provider dan memperbarui penyimpanan vektor.' },
+  { title: 'Selesai', desc: 'Vector chunk telah diperbarui dan siap dipakai.' },
+];
+
+export default function ReembedStatusModal({ childId, onDone, onClose }: {
   childId: string;
-  onDone: (finalStatus: EmbeddingStatus) => void;
+  onDone: (finalStatus: 'success' | 'failed') => void;
   onClose: () => void;
-}
+}) {
+  const [status, setStatus] = useState<EditLogStatus | 'starting'>('starting');
+  const [failure, setFailure] = useState('');
+  const view = STATUS_VIEW[status];
+  const isFailed = status === 'failed';
+  const isFinished = isFailed || status === 'success';
+  const isPolling = status === 'pending' || status === 'processing';
 
-export default function ReembedStatusModal({ childId, onDone, onClose }: ReembedStatusModalProps) {
-  const [logStatus, setLogStatus] = useState<EditLogStatus | "starting" | null>("starting");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const pollingRef = useRef<NodeJS.Timeout | null>(null);
-
-  const isBusy = logStatus === "starting" || logStatus === "pending" || logStatus === "processing";
-
-  const getStatusLabel = () => {
-    if (logStatus === "failed") return "Gagal";
-    if (logStatus === "success") return "Selesai";
-    if (logStatus === "processing") return "Memproses";
-    if (logStatus === "pending") return "Dalam antrean";
-    return "Memulai";
-  };
-
-  const getProgress = () => {
-    if (logStatus === "failed") return 100;
-    if (logStatus === "success") return 100;
-    if (logStatus === "processing") return 72;
-    if (logStatus === "pending") return 40;
-    return 14;
-  };
-
-  // Start reembed process when modal opens
-  useEffect(() => {
-    const initializeReembed = async () => {
-      setLogStatus("starting");
-      setErrorMessage(null);
-      try {
-        const res = await triggerReembed(childId);
-        setLogStatus(res.status);
-      } catch (err: Error | unknown) {
-        const errorMessage = err instanceof Error ? err.message : "Gagal memulai proses re-embed.";
-        setLogStatus("failed");
-        setErrorMessage(errorMessage);
-      }
-    };
-    
-    initializeReembed();
-    
-    return () => {
-      if (pollingRef.current) clearInterval(pollingRef.current);
-    };
-  }, [childId]);
+  const checkStatus = useEffectEvent(async () => {
+    try {
+      const result = await getEditStatus(childId);
+      setStatus(result.status);
+      if (result.status === 'failed') setFailure(result.error_message || 'Gagal saat memproses re-embed.');
+      if (result.status === 'success' || result.status === 'failed') onDone(result.status);
+    } catch {
+      // Gangguan jaringan sesaat: dicoba lagi pada pemeriksaan berikutnya.
+    }
+  });
 
   useEffect(() => {
-    if (logStatus === "pending" || logStatus === "processing") {
-      pollingRef.current = setInterval(async () => {
-        try {
-          const res = await getEditStatus(childId);
-          setLogStatus(res.status);
-          if (res.status === "success" || res.status === "failed") {
-            if (pollingRef.current) clearInterval(pollingRef.current);
-            if (res.status === "failed") {
-              setErrorMessage(res.error_message || "Gagal saat memproses re-embed.");
-            }
-            onDone(res.status === "success" ? "success" : "failed");
-          }
-        } catch {
-          // Keep polling unless it fails hard, but we assume transient network errors
-        }
-      }, 1500);
-    }
+    if (status !== 'starting') return;
+    triggerReembed(childId)
+      .then((result) => setStatus(result.status))
+      .catch((error) => {
+        setFailure(errorMessage(error, 'Gagal memulai proses re-embed.'));
+        setStatus('failed');
+      });
+  }, [status, childId]);
 
-    return () => {
-      if (pollingRef.current) clearInterval(pollingRef.current);
-    };
-  }, [logStatus, childId, onDone]);
-
-  // Mapping status to UI step states
-  // Step 1: Antrean (pending)
-  // Step 2: Processing (processing)
-  // Step 3: Success (success)
-
-  const getStepClass = (step: number) => {
-    if (logStatus === "failed") return ""; // All steps lose active visual if failed
-
-    if (step === 1) {
-      if (logStatus === "success" || logStatus === "processing") return "done";
-      if (logStatus === "pending" || logStatus === "starting") return "active";
-    }
-    if (step === 2) {
-      if (logStatus === "success") return "done";
-      if (logStatus === "processing") return "active";
-    }
-    if (step === 3) {
-      if (logStatus === "success") return "done";
-    }
-    return "";
-  };
+  useEffect(() => {
+    if (!isPolling) return;
+    const timer = setInterval(checkStatus, POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [isPolling]);
 
   return (
     <div className="modal-overlay show">
       <div className="modal-card">
         <div className="modal-head">
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-            <h3 style={{ marginBottom: 0 }}>Sinkronisasi Vector DB</h3>
-            <span className={`status-badge ${logStatus === "failed" ? "status-danger" : logStatus === "success" ? "status-success" : "status-info"}`} style={{ width: "fit-content" }}>
-              {getStatusLabel()}
-            </span>
+          <div className="flex min-w-0 flex-col items-start gap-1">
+            <h3>Sinkronisasi Vector DB</h3>
+            <span className={`status-badge ${view.badge}`}>{view.label}</span>
           </div>
-          <button className="icon-btn icon-btn-sm" onClick={onClose} disabled={isBusy} type="button" aria-label={isBusy ? "Proses sedang berjalan" : "Tutup"} title={isBusy ? "Tunggu sampai proses selesai" : "Tutup"}>
+          <button
+            className="icon-btn icon-btn-sm"
+            onClick={onClose}
+            disabled={!isFinished}
+            type="button"
+            aria-label={isFinished ? 'Tutup' : 'Proses sedang berjalan'}
+            title={isFinished ? 'Tutup' : 'Tunggu sampai proses selesai'}
+          >
             <X className="icon-xs" />
           </button>
         </div>
-        <p className="modal-sub" style={{ marginBottom: 14 }}>
-          Chunk <strong>{childId.substring(0, 12)}...</strong> sedang disinkronkan ke Vector DB. Tutup modal setelah status selesai.
+        <p className="modal-sub">
+          Chunk <strong>{childId.slice(0, 12)}...</strong> sedang disinkronkan ke Vector DB. Tutup modal setelah
+          status selesai.
         </p>
 
-        <div style={{ width: "100%", height: 6, borderRadius: 999, background: "var(--gray-100)", overflow: "hidden", marginBottom: 14 }}>
-          <div
-            style={{
-              width: `${getProgress()}%`,
-              height: "100%",
-              borderRadius: 999,
-              background: logStatus === "failed" ? "var(--danger)" : "var(--purple-primary)",
-              transition: "width .25s ease",
-            }}
-          />
+        <div className={`reembed-progress ${isFailed ? 'failed' : ''}`}>
+          <div style={{ width: `${view.progress}%` }} />
         </div>
 
-        {logStatus === "failed" ? (
-          <div className="empty-state" style={{ padding: "16px 0" }}>
-            <div className="modal-danger-icon" style={{ marginBottom: "10px" }}>
-              <AlertCircle size={24} />
-            </div>
-            <h3 style={{ color: "var(--danger)" }}>Re-embed Gagal</h3>
-            <p>{errorMessage}</p>
+        {isFailed ? (
+          <div className="empty-state reembed-failure">
+            <div className="modal-danger-icon"><AlertCircle size={24} /></div>
+            <h3>Re-embed Gagal</h3>
+            <p>{failure}</p>
           </div>
         ) : (
           <div className="reembed-steps">
-            <div className={`reembed-step ${getStepClass(1)}`}>
-              <div className="step-dot">1</div>
-              <div className="step-info">
-                <div className="step-title">Dalam Antrean</div>
-                <div className="step-desc">Perubahan tersimpan, menunggu giliran diproses.</div>
+            {STEPS.map(({ title, desc }, index) => (
+              <div
+                key={title}
+                className={`reembed-step ${index < view.step ? 'done' : ''} ${index === view.step ? 'active' : ''}`}
+              >
+                <div className="step-dot">{index + 1}</div>
+                <div className="step-info">
+                  <div className="step-title">{title}</div>
+                  <div className="step-desc">{desc}</div>
+                </div>
               </div>
-            </div>
-
-            <div className={`reembed-step ${getStepClass(2)}`}>
-              <div className="step-dot">2</div>
-              <div className="step-info">
-                <div className="step-title">Menghasilkan Embedding</div>
-                <div className="step-desc">Menghubungi AI provider dan memperbarui penyimpanan vektor.</div>
-              </div>
-            </div>
-
-            <div className={`reembed-step ${getStepClass(3)}`}>
-              <div className="step-dot">3</div>
-              <div className="step-info">
-                <div className="step-title">Selesai</div>
-                <div className="step-desc">Vector chunk telah diperbarui dan siap dipakai.</div>
-              </div>
-            </div>
+            ))}
           </div>
         )}
 
-        {logStatus === "success" && (
-          <div className="reembed-success-banner show">
+        {status === 'success' && (
+          <div className="reembed-success-banner">
             <CheckCircle2 size={16} />
             <p>Chunk berhasil disinkronisasi ke Vector DB dan langsung siap dipakai.</p>
           </div>
         )}
 
         <div className="modal-actions">
-          {logStatus === "failed" ? (
+          {isFailed ? (
             <>
-              <button className="btn btn-outline-gray" onClick={onClose} type="button">
-                Tutup
-              </button>
-              <button className="btn btn-primary" onClick={() => window.location.reload()} type="button">
-                Coba Lagi
-              </button>
+              <button className="btn btn-outline-gray" onClick={onClose} type="button">Tutup</button>
+              <button className="btn btn-primary" onClick={() => setStatus('starting')} type="button">Coba Lagi</button>
             </>
           ) : (
-            <button className={`btn ${logStatus === "success" ? "btn-primary" : "btn-outline-gray"}`} onClick={onClose} disabled={isBusy} type="button">
-              {logStatus === "success" ? "Selesai" : "Sedang diproses"}
+            <button
+              className={`btn ${isFinished ? 'btn-primary' : 'btn-outline-gray'}`}
+              onClick={onClose}
+              disabled={!isFinished}
+              type="button"
+            >
+              {isFinished ? 'Selesai' : 'Sedang diproses'}
             </button>
           )}
         </div>

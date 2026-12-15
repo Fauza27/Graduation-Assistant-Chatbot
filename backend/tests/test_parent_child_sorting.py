@@ -7,13 +7,11 @@ from src.retrieval.parent_child import ParentChildFetcher
 
 
 class TestParentChildPageSorting:
-
     def test_numeric_page_sorting(self):
         """Urutan halaman numerik harus 1, 2, 10, 20 (bukan leksikografis 1, 10, 2, 20)."""
         pages = ["10", "2", "1", "20"]
         sorted_pages = sorted(
-            set(pages),
-            key=lambda x: (0, int(x)) if str(x).isdigit() else (1, str(x)),
+            set(pages), key=lambda x: (0, int(x)) if str(x).isdigit() else (1, str(x))
         )
         assert sorted_pages == ["1", "2", "10", "20"]
 
@@ -21,8 +19,7 @@ class TestParentChildPageSorting:
         """Campuran halaman digit ('1', '2') dan non-digit ('iv', 'v', 'cover') tidak crash."""
         pages = ["2", "iv", "10", "1", "v", "cover"]
         sorted_pages = sorted(
-            set(pages),
-            key=lambda x: (0, int(x)) if str(x).isdigit() else (1, str(x)),
+            set(pages), key=lambda x: (0, int(x)) if str(x).isdigit() else (1, str(x))
         )
         # Angka diurutkan numerik dulu, lalu non-angka secara alfabetis
         assert sorted_pages == ["1", "2", "10", "cover", "iv", "v"]
@@ -46,6 +43,4 @@ class TestParentChildPageSorting:
 
         ParentChildFetcher._attach_metadata(parents, parent_matches)
         assert parents[0]["matched_pages"] == ["3", "4", "12", "i"]
-        assert [
-            child["id"] for child in parents[0]["matched_child_documents"]
-        ] == ["c1", "c2"]
+        assert [child["id"] for child in parents[0]["matched_child_documents"]] == ["c1", "c2"]

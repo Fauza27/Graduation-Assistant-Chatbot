@@ -8,11 +8,7 @@ from src.monitoring.openai_client import build_instrumented_http_client
 
 
 def create_chat_model(
-    model: str,
-    api_key: str,
-    *,
-    max_tokens: int | None = None,
-    instrumented: bool = True,
+    model: str, api_key: str, *, max_tokens: int | None = None, instrumented: bool = True
 ) -> ChatOpenAI:
     """Use deterministic settings without sending unsupported parameters."""
     options = {"model": model, "api_key": api_key}

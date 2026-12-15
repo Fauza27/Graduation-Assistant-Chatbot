@@ -3,18 +3,13 @@ Unit tests for backend/src/api/ai.py.
 Covers validation, Unicode sanitization, error propagation, metrics persistence, and context cleanup.
 """
 
-import pytest
 from unittest.mock import Mock, patch
+
+import pytest
 from fastapi import HTTPException, Request
 
-from src.api.ai import (
-    sanitize_input,
-    validate_session_id,
-    ChatRequest,
-    ChatResponse,
-    chat_endpoint,
-)
-from src.monitoring.context import get_current, clear_current
+from src.api.ai import ChatRequest, ChatResponse, chat_endpoint, sanitize_input, validate_session_id
+from src.monitoring.context import clear_current, get_current
 from src.monitoring.errors import SessionAccessError
 
 
@@ -29,6 +24,7 @@ def reset_monitoring_context():
 # ============================================================================
 # 1. Tests for validate_session_id
 # ============================================================================
+
 
 class TestValidateSessionId:
     def test_valid_session_ids(self):
@@ -58,6 +54,7 @@ class TestValidateSessionId:
 # ============================================================================
 # 2. Tests for sanitize_input
 # ============================================================================
+
 
 class TestSanitizeInput:
     def test_basic_sanitization(self):
@@ -102,6 +99,7 @@ class TestSanitizeInput:
 # 3. Tests for ChatRequest & ChatResponse Models
 # ============================================================================
 
+
 class TestChatModels:
     def test_chat_request_valid(self):
         req = ChatRequest(query="Apa syarat KKP?", session_id="sess-01", channel="website")
@@ -122,7 +120,7 @@ class TestChatModels:
             answer="Maaf terjadi kesalahan",
             num_docs=0,
             session_id="sess-01",
-            error="Connection timeout"
+            error="Connection timeout",
         )
         assert resp.error == "Connection timeout"
         assert resp.intent is None
@@ -131,6 +129,7 @@ class TestChatModels:
 # ============================================================================
 # 4. Tests for chat_endpoint & Observability
 # ============================================================================
+
 
 class TestChatEndpoint:
     def _create_mock_request(self, auth_header: str | None = None) -> Request:
@@ -143,7 +142,9 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.persist_metrics")
-    async def test_telegram_channel_rejection_persists_metrics_and_cleans_context(self, mock_persist):
+    async def test_telegram_channel_rejection_persists_metrics_and_cleans_context(
+        self, mock_persist
+    ):
         """Telegram channel harus melempar 403, mem-persist metrics, dan membersihkan context."""
         body = ChatRequest(query="Halo", session_id="sess-tg-1", channel="telegram")
         request = self._create_mock_request()
@@ -180,7 +181,7 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.persist_metrics")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     async def test_invalid_role_persists_metrics(self, mock_verify, mock_persist):
         """Website user dengan role bukan 'mahasiswa' harus 403 dan mem-persist metrics."""
         mock_verify.return_value = {"role": "dosen", "sub": "123"}
@@ -200,7 +201,7 @@ class TestChatEndpoint:
     @pytest.mark.asyncio
     @patch("src.api.ai.persist_metrics")
     @patch("src.api.ai.chat_service")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     @patch("src.api.ai.check_and_update_quota", return_value=True)
     async def test_session_access_error_reaches_global_handler_with_403_metrics(
         self, mock_quota, mock_verify, mock_chat_service, mock_persist
@@ -226,7 +227,7 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.persist_quota_rejection")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     @patch("src.api.ai.check_and_update_quota")
     async def test_quota_rejection_persists_once(self, mock_quota, mock_verify, mock_persist_quota):
         """Jika kuota habis (429), persist_quota_rejection dipanggil dan HTTPException 429 dilempar."""
@@ -249,7 +250,7 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.chat_service")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     @patch("src.services.quota_service._get_supabase_client")
     async def test_unavailable_quota_prevents_chat(self, mock_client, mock_verify, mock_chat):
         mock_verify.return_value = {"role": "mahasiswa", "sub": "mhs-101"}
@@ -272,7 +273,14 @@ class TestChatEndpoint:
             collector = new_collector(session_id="s1", channel="website")
             with (
                 patch("src.monitoring.writer._get_supabase_client") as mock_client,
-                patch("src.monitoring.writer._metrics_enabled", return_value=True),
+                patch(
+                    "src.monitoring.writer.get_settings",
+                    return_value=Mock(
+                        ENABLE_REQUEST_METRICS=True,
+                        ENABLE_RESEARCH_REVIEW=False,
+                        EVALUATION_AGENT_ENABLED=False,
+                    ),
+                ),
             ):
                 mock_table = Mock()
                 mock_client.return_value.table.return_value = mock_table
@@ -290,7 +298,7 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.chat_service")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     @patch("src.api.ai.check_and_update_quota")
     async def test_successful_chat_endpoint(self, mock_quota, mock_verify, mock_chat_service):
         """Jalur sukses mengembalikan ChatResponse dan membersihkan context."""
@@ -314,7 +322,7 @@ class TestChatEndpoint:
 
     @pytest.mark.asyncio
     @patch("src.api.ai.persist_metrics")
-    @patch("src.api.ai.verify_access_token")
+    @patch("src.auth.access.verify_access_token")
     async def test_unexpected_endpoint_error_persists_500(self, mock_verify, mock_persist):
         """Error tak terduga di endpoint harus dicatat sebagai 500 dan dilempar ke client."""
         mock_verify.side_effect = RuntimeError("Database down")

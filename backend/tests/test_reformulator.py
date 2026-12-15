@@ -1,25 +1,33 @@
 """Regression coverage for lost referents and contaminated conversation domains."""
+
 from unittest.mock import Mock
 
 import pytest
 from langchain_core.messages import SystemMessage
 
 from src.generation.intent_classifier.reformulator import (
-    QueryReformulator, RewriteMethod, _extract_last_topic, _extract_last_track,
-    needs_rewrite, normalize_query,
+    QueryReformulator,
+    RewriteMethod,
+    _extract_last_topic,
+    _extract_last_track,
+    needs_rewrite,
+    normalize_query,
 )
 from src.generation.memory import ConversationMemory
 from src.retrieval.domains import explicit_domains
 
 
-@pytest.mark.parametrize("question", [
-    "minimal sks sama ipknya berapa?",
-    "berkas yang harus saya upload apa aja?",
-    "minimal berapa kali?",
-    "nah kalau skripsi berapa?",
-    "surat itu diterbitkan sama siapa?",
-    "bagian hasil dan pembahasan ada di bab berapa?",
-])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "minimal sks sama ipknya berapa?",
+        "berkas yang harus saya upload apa aja?",
+        "minimal berapa kali?",
+        "nah kalau skripsi berapa?",
+        "surat itu diterbitkan sama siapa?",
+        "bagian hasil dan pembahasan ada di bab berapa?",
+    ],
+)
 def test_student_followups_require_context(question):
     assert needs_rewrite(question)
 
@@ -77,7 +85,7 @@ def test_professional_track_is_available_for_followup_rewriting():
     )
 
     question, method = QueryReformulator(llm).reformulate(
-        "Panduannya memang menyebut freelance boleh atau nggak?", memory,
+        "Panduannya memang menyebut freelance boleh atau nggak?", memory
     )
 
     assert "jalur profesional" in question
@@ -106,7 +114,7 @@ def test_track_followup_keeps_user_named_track_when_llm_omits_it():
     )
 
     question, method = QueryReformulator(llm).reformulate(
-        "Panduannya memang menyebut freelance boleh atau nggak?", memory,
+        "Panduannya memang menyebut freelance boleh atau nggak?", memory
     )
 
     assert "jalur profesional" in question
@@ -118,10 +126,12 @@ def test_followup_keeps_user_named_domain_when_llm_drops_it():
     memory.add_user_turn("Proposal skripsi dibawa saat bimbingan")
     memory.add_assistant_turn("Sesuai panduan skripsi.")
     llm = Mock()
-    llm.invoke.return_value.content = "Kalau topik tidak bisa dilanjutkan, apa yang harus dilakukan?"
+    llm.invoke.return_value.content = (
+        "Kalau topik tidak bisa dilanjutkan, apa yang harus dilakukan?"
+    )
 
     question, method = QueryReformulator(llm).reformulate(
-        "kalau topiknya tidak bisa dilanjutkan gimana?", memory,
+        "kalau topiknya tidak bisa dilanjutkan gimana?", memory
     )
 
     assert "Skripsi" in question
@@ -137,12 +147,10 @@ def test_which_one_followup_keeps_all_recent_user_domains():
     llm.invoke.return_value.content = "Apakah skripsi bisa tanpa instansi?"
 
     question, method = QueryReformulator(llm).reformulate(
-        "yang bisa tanpa instansi itu yang mana tadi?", memory,
+        "yang bisa tanpa instansi itu yang mana tadi?", memory
     )
 
-    assert set(explicit_domains(question)) == {
-        "Penulisan Ilmiah", "KKP", "Skripsi",
-    }
+    assert set(explicit_domains(question)) == {"Penulisan Ilmiah", "KKP", "Skripsi"}
     assert method == RewriteMethod.LLM
 
 
@@ -155,12 +163,10 @@ def test_which_is_required_followup_stays_a_comparison():
     llm.invoke.return_value.content = "Apakah skripsi wajib punya pembimbing lapangan?"
 
     question, _ = QueryReformulator(llm).reformulate(
-        "kalau yang wajib punya pembimbing lapangan?", memory,
+        "kalau yang wajib punya pembimbing lapangan?", memory
     )
 
-    assert set(explicit_domains(question)) == {
-        "Penulisan Ilmiah", "KKP", "Skripsi",
-    }
+    assert set(explicit_domains(question)) == {"Penulisan Ilmiah", "KKP", "Skripsi"}
 
 
 def test_failure_carries_only_the_domain_named_by_the_user():
@@ -184,7 +190,7 @@ def test_declarative_model_answer_is_not_used_as_a_search_query():
     )
 
     question, method = QueryReformulator(llm).reformulate(
-        "lembar persetujuannya ditandatangani siapa?", memory,
+        "lembar persetujuannya ditandatangani siapa?", memory
     )
 
     assert question == "lembar persetujuannya ditandatangani siapa terkait KKP?"
@@ -199,7 +205,7 @@ def test_followup_keeps_user_named_seminar_stage_without_guessing_domain():
     llm.invoke.return_value.content = "Siapa yang menerbitkan surat pengantar penelitian?"
 
     question, method = QueryReformulator(llm).reformulate(
-        "surat itu diterbitkan sama siapa?", memory,
+        "surat itu diterbitkan sama siapa?", memory
     )
 
     assert "seminar proposal" in question.lower()
@@ -215,7 +221,7 @@ def test_followup_preserves_both_user_compared_tracks():
     llm.invoke.return_value.content = "Apakah proposal jalur profesional sampai BAB II?"
 
     question, method = QueryReformulator(llm).reformulate(
-        "proposalnya cuma sampai bab 2 ya?", memory,
+        "proposalnya cuma sampai bab 2 ya?", memory
     )
 
     assert "jalur profesional" in question.lower()
@@ -231,7 +237,7 @@ def test_followup_keeps_single_wirausaha_track():
     llm.invoke.return_value.content = "Apakah company profile boleh pakai akun media sosial saja?"
 
     question, method = QueryReformulator(llm).reformulate(
-        "company profile-nya boleh pakai akun media sosial aja?", memory,
+        "company profile-nya boleh pakai akun media sosial aja?", memory
     )
 
     assert "jalur wirausaha" in question.lower()
@@ -249,7 +255,7 @@ def test_answer_like_rewrite_with_generic_question_is_rejected():
     )
 
     question, method = QueryReformulator(llm).reformulate(
-        "sumbernya harus dari buku atau jurnal?", memory,
+        "sumbernya harus dari buku atau jurnal?", memory
     )
 
     assert "apakah ada pertanyaan lain" not in question.lower()
@@ -262,13 +268,10 @@ def test_rewriter_discards_answer_sentence_before_question():
     memory.add_assistant_turn("Surat itu diterbitkan BAAK.")
     llm = Mock()
     llm.invoke.return_value.content = (
-        "Surat pengantar ditandatangani Wakil Ketua I. "
-        "Apakah ada tanda tangan lain?"
+        "Surat pengantar ditandatangani Wakil Ketua I. " "Apakah ada tanda tangan lain?"
     )
 
-    question, method = QueryReformulator(llm).reformulate(
-        "perlu tanda tangan siapa aja?", memory,
-    )
+    question, method = QueryReformulator(llm).reformulate("perlu tanda tangan siapa aja?", memory)
 
     assert "ditandatangani Wakil Ketua I" not in question
     assert "seminar proposal" in question.lower()
@@ -287,7 +290,10 @@ def test_standalone_question_and_empty_history_skip_model():
 
 
 def test_normalization_and_domain_boundaries():
-    assert normalize_query("bagaimana praktik anti plagiarisme?") == "bagaimana praktik anti plagiarisme?"
+    assert (
+        normalize_query("bagaimana praktik anti plagiarisme?")
+        == "bagaimana praktik anti plagiarisme?"
+    )
     assert "KKP" in normalize_query("apa syarat praktik kerja lapangan?")
     assert "menghadiri seminar" in normalize_query("harus nonton seminar?")
     assert explicit_domains("non-skripsi") == ("Tugas Akhir Non Skripsi",)
@@ -301,7 +307,9 @@ def test_rewrite_cannot_copy_an_answer_number_into_the_question():
     memory.add_user_turn("Berapa lama tahapan seminar hasil skripsi?")
     memory.add_assistant_turn("Batasnya 527 hari.")
     llm = Mock()
-    llm.invoke.return_value.content = "Apakah batas 527 hari seminar hasil skripsi bisa diperpanjang?"
+    llm.invoke.return_value.content = (
+        "Apakah batas 527 hari seminar hasil skripsi bisa diperpanjang?"
+    )
     question, method = QueryReformulator(llm).reformulate("Bisa diperpanjang?", memory)
     assert "527" not in question
     assert method == RewriteMethod.RULE

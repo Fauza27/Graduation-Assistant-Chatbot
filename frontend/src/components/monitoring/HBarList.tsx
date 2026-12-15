@@ -1,4 +1,5 @@
 'use client';
+// Komponen: daftar batang horizontal untuk perbandingan nilai.
 
 export interface HBarItem {
   label: string;

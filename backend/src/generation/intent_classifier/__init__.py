@@ -1,10 +1,5 @@
 """Intent classification module."""
 
-from .reformulator import QueryReformulator, reformulate_query, normalize_query, needs_rewrite
+from .reformulator import QueryReformulator, needs_rewrite, normalize_query, reformulate_query
 
-__all__ = [
-    "QueryReformulator",
-    "reformulate_query",
-    "normalize_query",
-    "needs_rewrite",
-]
+__all__ = ["QueryReformulator", "reformulate_query", "normalize_query", "needs_rewrite"]

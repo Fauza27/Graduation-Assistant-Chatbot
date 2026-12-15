@@ -6,14 +6,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.api import admin_research
-from src.monitoring.context import RequestMetricsCollector
 from src.monitoring import writer
+from src.monitoring.context import RequestMetricsCollector
 
 
 def make_client(monkeypatch, role="admin"):
-    monkeypatch.setattr(
-        "src.admin.auth.verify_access_token", lambda _: {"role": role}
-    )
+    monkeypatch.setattr("src.auth.access.verify_access_token", lambda _: {"role": role})
     monkeypatch.setattr(
         admin_research, "get_settings", lambda: SimpleNamespace(ENABLE_RESEARCH_REVIEW=True)
     )
@@ -43,7 +41,9 @@ def test_export_filters_and_pages_only_reviewed_copies(monkeypatch):
     ]
     monkeypatch.setattr(admin_research, "_get_supabase_client", lambda: db)
     client = make_client(monkeypatch)
-    response = client.get("/admin/research/export?start=2026-11-01&end=2026-11-06&code=P-001&before=101")
+    response = client.get(
+        "/admin/research/export?start=2026-11-01&end=2026-11-06&code=P-001&before=101"
+    )
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     fields = table.select.call_args.args[0].split(",")
@@ -74,17 +74,21 @@ def test_export_approval_requires_reviewed_answer_when_original_exists(monkeypat
     table.update.return_value.eq.return_value.execute.return_value.data = [{"id": 1}]
     saved = client.patch(url, json={"disposition": "practice", "reviewed_question": "Tidak ikut"})
     assert saved.status_code == 200
-    table.update.assert_called_once_with({
-        "disposition": "practice", "reviewed_question": None, "reviewed_answer": None,
-    })
+    table.update.assert_called_once_with(
+        {"disposition": "practice", "reviewed_question": None, "reviewed_answer": None}
+    )
 
 
 def test_research_capture_uses_answer_and_sources_from_successful_request(monkeypatch):
     db = MagicMock()
     monkeypatch.setattr(writer, "_get_supabase_client", lambda: db)
     collector = RequestMetricsCollector(
-        channel="website", mahasiswa_id=str(uuid4()), session_id="session",
-        question="Bagaimana syaratnya?", answer="Lihat panduan.", http_status=200,
+        channel="website",
+        mahasiswa_id=str(uuid4()),
+        session_id="session",
+        question="Bagaimana syaratnya?",
+        answer="Lihat panduan.",
+        http_status=200,
         response_sources=[{"title": "Panduan", "pages": [7]}],
     )
     writer.persist_research_turn(collector, 2100)
@@ -129,6 +133,8 @@ def test_withdrawal_rejects_unknown_email(monkeypatch):
     db.table.return_value.select.return_value.eq.return_value.limit.return_value.execute.return_value.data = []
     monkeypatch.setattr(admin_research, "_get_supabase_client", lambda: db)
     client = make_client(monkeypatch)
-    response = client.post("/admin/research/withdrawals", json={"email": "x@y.id", "confirmed": True})
+    response = client.post(
+        "/admin/research/withdrawals", json={"email": "x@y.id", "confirmed": True}
+    )
     assert response.status_code == 404
     db.rpc.assert_not_called()

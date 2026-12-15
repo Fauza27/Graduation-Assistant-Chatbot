@@ -70,9 +70,7 @@ def test_refresh_token_reuse_revokes_entire_family(monkeypatch):
                 "role": "mahasiswa",
                 "family_id": "family-1",
                 "token_payload": {},
-                "expires_at": (
-                    datetime.now(timezone.utc) + timedelta(days=1)
-                ).isoformat(),
+                "expires_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
                 "revoked_at": datetime.now(timezone.utc).isoformat(),
             }
         ]
@@ -87,10 +85,7 @@ def test_refresh_token_reuse_revokes_entire_family(monkeypatch):
     with pytest.raises(InvalidRefreshTokenError, match="sudah digunakan"):
         service.rotate("reused-token")
 
-    client.rpc.assert_called_once_with(
-        "revoke_refresh_token_family",
-        {"p_family_id": "family-1"},
-    )
+    client.rpc.assert_called_once_with("revoke_refresh_token_family", {"p_family_id": "family-1"})
 
 
 def test_session_refresh_cookie_has_no_max_age():

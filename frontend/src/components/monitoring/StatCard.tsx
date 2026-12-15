@@ -1,4 +1,5 @@
 'use client';
+// Komponen: kartu satu metrik pada halaman monitoring.
 
 import type { LucideIcon } from 'lucide-react';
 

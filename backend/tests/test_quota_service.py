@@ -7,14 +7,10 @@ from unittest.mock import Mock, patch
 import pytest
 
 from src.monitoring.errors import SupabaseServiceError
-from src.services.quota_service import (
-    check_and_update_quota,
-    _get_current_date,
-)
+from src.services.quota_service import _get_current_date, check_and_update_quota
 
 
 class TestQuotaService:
-
     @pytest.mark.parametrize("outcome", [None, [{"allowed": "false"}], RuntimeError("DB down")])
     @patch("src.services.quota_service._get_supabase_client")
     def test_website_quota_cannot_allow_requests_when_check_fails(self, mock_get_client, outcome):

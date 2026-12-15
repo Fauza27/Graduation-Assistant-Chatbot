@@ -1,3 +1,4 @@
+// Panggilan API untuk halaman monitoring.
 import { adminFetch } from './adminApi';
 import type {
   DomainCount, Period, ProblemPage, RequestDetail, Summary, TopSections,

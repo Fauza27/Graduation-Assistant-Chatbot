@@ -1,10 +1,6 @@
 """Konversi label halaman tercetak buku panduan ke halaman PDF."""
 
-from src.retrieval.source_utils import (
-    format_printed_pages,
-    pdf_page_indices,
-    printed_page_labels,
-)
+from src.retrieval.source_utils import format_printed_pages, pdf_page_indices, printed_page_labels
 
 
 def test_matched_pages_take_precedence_over_parent_pages():

@@ -11,14 +11,13 @@ replace the four canonical JSON exports after every validation passes.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import json
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
 
 ROOT = Path(__file__).resolve().parents[2]
 ALIGNMENT_PATH = ROOT / "config/chunk_rebuild_alignment.json"
@@ -161,9 +160,7 @@ def _paragraph_blocks(text: str) -> list[str]:
 
 
 def _partition_for_children(
-    source_text: str,
-    existing_children: list[dict[str, Any]],
-    alignment: dict[str, dict[str, Any]],
+    source_text: str, existing_children: list[dict[str, Any]], alignment: dict[str, dict[str, Any]]
 ) -> list[str]:
     """Partition a parent contiguously using legacy child sizes as guidance."""
     child_count = len(existing_children)
@@ -180,17 +177,13 @@ def _partition_for_children(
         )
 
     block_weights = [max(_word_count(block), 1) for block in blocks]
-    legacy_weights = [
-        int(alignment[str(child["id"])]["weight"])
-        for child in existing_children
-    ]
+    legacy_weights = [int(alignment[str(child["id"])]["weight"]) for child in existing_children]
     source_total = sum(block_weights)
     legacy_total = sum(legacy_weights)
 
     block_terms = [_term_counter(block) for block in blocks]
     target_terms = [
-        _term_counter(str(alignment[str(child["id"])]["text"]))
-        for child in existing_children
+        _term_counter(str(alignment[str(child["id"])]["text"])) for child in existing_children
     ]
     prefix_weights = [0]
     for weight in block_weights:
@@ -207,10 +200,7 @@ def _partition_for_children(
             * sum(value * value for value in target.values())
         )
         lexical_score = dot / norm if norm else 0.0
-        matched_target_terms = sum(
-            min(value, terms.get(term, 0))
-            for term, value in target.items()
-        )
+        matched_target_terms = sum(min(value, terms.get(term, 0)) for term, value in target.items())
         target_recall = matched_target_terms / max(sum(target.values()), 1)
         actual_size = prefix_weights[end] - prefix_weights[start]
         expected_size = source_total * legacy_weights[child_index] / legacy_total
@@ -249,8 +239,7 @@ def _partition_for_children(
     boundaries.reverse()
 
     chunks = [
-        "\n\n".join(blocks[start:end]).strip()
-        for start, end in zip(boundaries, boundaries[1:])
+        "\n\n".join(blocks[start:end]).strip() for start, end in zip(boundaries, boundaries[1:])
     ]
     if any(not chunk for chunk in chunks):
         raise ValueError("Hasil pembagian menghasilkan child kosong")
@@ -259,11 +248,7 @@ def _partition_for_children(
 
 def _term_counter(text: str) -> Counter[str]:
     """Token frequencies used only to align source blocks with legacy IDs."""
-    return Counter(
-        term
-        for term in WORD_RE.findall(text.casefold())
-        if len(term) > 2
-    )
+    return Counter(term for term in WORD_RE.findall(text.casefold()) if len(term) > 2)
 
 
 def rebuild(spec: DocumentSpec) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict]:
@@ -275,8 +260,7 @@ def rebuild(spec: DocumentSpec) -> tuple[list[dict[str, Any]], list[dict[str, An
 
     if len(parents) != len(spec.parent_start_markers):
         raise ValueError(
-            f"{spec.name}: {len(parents)} parent tetapi "
-            f"{len(spec.parent_start_markers)} marker"
+            f"{spec.name}: {len(parents)} parent tetapi " f"{len(spec.parent_start_markers)} marker"
         )
 
     raw_parent_ranges = _locate_parent_ranges(source, spec.parent_start_markers)
@@ -287,11 +271,7 @@ def rebuild(spec: DocumentSpec) -> tuple[list[dict[str, Any]], list[dict[str, An
         child_ids = [str(child_id) for child_id in parent.get("child_ids", [])]
         existing_children = [children_by_id[child_id] for child_id in child_ids]
         normalized_range = _normalize_source(raw_range)
-        contents = _partition_for_children(
-            normalized_range,
-            existing_children,
-            alignment,
-        )
+        contents = _partition_for_children(normalized_range, existing_children, alignment)
 
         for child, content in zip(existing_children, contents):
             rebuilt = dict(child)
@@ -305,10 +285,7 @@ def rebuild(spec: DocumentSpec) -> tuple[list[dict[str, Any]], list[dict[str, An
     ordered_children = [rebuilt_children[str(child["id"])] for child in children]
     _validate_rebuild(spec, rebuilt_parents, ordered_children, source)
 
-    old_words = sum(
-        int(alignment[str(child["id"])]["weight"])
-        for child in children
-    )
+    old_words = sum(int(alignment[str(child["id"])]["weight"]) for child in children)
     new_words = sum(_word_count(parent["content"]) for parent in rebuilt_parents)
     stats = {
         "document": spec.name,
@@ -323,10 +300,7 @@ def rebuild(spec: DocumentSpec) -> tuple[list[dict[str, Any]], list[dict[str, An
 
 
 def _validate_rebuild(
-    spec: DocumentSpec,
-    parents: list[dict[str, Any]],
-    children: list[dict[str, Any]],
-    source: str,
+    spec: DocumentSpec, parents: list[dict[str, Any]], children: list[dict[str, Any]], source: str
 ) -> None:
     child_by_id = {str(child["id"]): child for child in children}
     if len(child_by_id) != len(children):
@@ -341,9 +315,7 @@ def _validate_rebuild(
             if child_by_id[child_id]["content"] not in parent["content"]:
                 raise ValueError(f"{spec.name}: child {child_id} tidak terdapat dalam parent")
 
-    normalized_source = _normalize_source(
-        source[source.find(spec.parent_start_markers[0]) :]
-    )
+    normalized_source = _normalize_source(source[source.find(spec.parent_start_markers[0]) :])
     rebuilt_text = "\n\n".join(parent["content"] for parent in parents)
     source_terms = set(WORD_RE.findall(normalized_source.casefold()))
     rebuilt_terms = set(WORD_RE.findall(rebuilt_text.casefold()))
@@ -351,10 +323,7 @@ def _validate_rebuild(
     if coverage < 0.99:
         raise ValueError(f"{spec.name}: cakupan istilah sumber hanya {coverage:.2%}")
 
-    required_facts = (
-        "sumber kecocokan yang terdeteksi",
-        "header tabel harus tetap ditampilkan",
-    )
+    required_facts = ("sumber kecocokan yang terdeteksi", "header tabel harus tetap ditampilkan")
     for fact in required_facts:
         if fact.casefold() not in rebuilt_text.casefold():
             raise ValueError(f"{spec.name}: fakta wajib hilang: {fact}")
@@ -369,10 +338,7 @@ def _validate_rebuild(
 
 
 def _write_json(path: Path, rows: list[dict[str, Any]]) -> None:
-    path.write_text(
-        json.dumps(rows, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def main() -> None:

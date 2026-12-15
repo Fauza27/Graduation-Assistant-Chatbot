@@ -1,8 +1,11 @@
 'use client';
+// Halaman login admin.
 
 import { useState } from 'react';
+import type { FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
+import BrandMark from '@/components/BrandMark';
 import { adminLogin } from '@/lib/adminAuth';
 
 export default function AdminLogin() {
@@ -12,54 +15,34 @@ export default function AdminLogin() {
   const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [missing, setMissing] = useState({ username: false, password: false });
   const [errorMsg, setErrorMsg] = useState('');
-  
-  const [userError, setUserError] = useState(false);
-  const [passError, setPassError] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     setErrorMsg('');
-    let valid = true;
-    
-    if (!username.trim()) {
-      setUserError(true);
-      valid = false;
-    } else {
-      setUserError(false);
-    }
-    
-    if (!password) {
-      setPassError(true);
-      valid = false;
-    } else {
-      setPassError(false);
-    }
-
-    if (!valid) return;
+    const nextMissing = { username: !username.trim(), password: !password };
+    setMissing(nextMissing);
+    if (nextMissing.username || nextMissing.password) return;
 
     setIsSubmitting(true);
-    const result = await adminLogin(username, password, rememberMe);
-    if (result.success) {
-      router.push('/admin/dashboard');
-    } else {
-      setErrorMsg(result.message || 'Login gagal.');
+    const error = await adminLogin(username, password, rememberMe);
+    if (error) {
+      setErrorMsg(error);
       setIsSubmitting(false);
+    } else {
+      router.push('/admin/dashboard');
     }
   };
 
   return (
     <div className="admin-login-screen">
       <div className="admin-login-brand">
-        <div className="admin-login-brand-blob b1"></div>
-        <div className="admin-login-brand-blob b2"></div>
+        <div className="admin-login-brand-blob b1" />
+        <div className="admin-login-brand-blob b2" />
         <div className="admin-login-brand-content">
           <div className="admin-login-brand-logo">
-            <svg className="brand-mark" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="20" cy="20" r="19" fill="#F5F1FC" />
-              <circle cx="20" cy="20" r="13" fill="none" stroke="#6D28D9" strokeWidth="2" />
-              <circle cx="20" cy="20" r="4" fill="#6D28D9" />
-            </svg>
+            <BrandMark />
             <div>
               <div className="b1">STMIK</div>
               <div className="b2">WIDYA CIPTA DHARMA</div>
@@ -78,67 +61,65 @@ export default function AdminLogin() {
             <p className="body2">Masuk ke akun administrator</p>
           </div>
           <form className="admin-login-form" onSubmit={handleSubmit} noValidate>
-            <div className={`field ${userError ? 'has-error' : ''}`}>
+            <div className={`field ${missing.username ? 'has-error' : ''}`}>
               <label htmlFor="loginUsername">Username</label>
-              <input 
-                className="input" 
-                type="text" 
-                id="loginUsername" 
-                placeholder="admin" 
+              <input
+                className="input"
+                type="text"
+                id="loginUsername"
+                placeholder="admin"
                 autoComplete="username"
                 value={username}
-                onChange={e => { setUsername(e.target.value); setUserError(false); }}
+                onChange={(event) => {
+                  setUsername(event.target.value);
+                  setMissing({ ...missing, username: false });
+                }}
               />
               <span className="field-error">Username wajib diisi.</span>
             </div>
-            <div className={`field ${passError ? 'has-error' : ''}`}>
+            <div className={`field ${missing.password ? 'has-error' : ''}`}>
               <label htmlFor="loginPassword">Password</label>
               <div className="input-wrap">
-                <input 
-                  className="input" 
-                  type={showPassword ? 'text' : 'password'} 
-                  id="loginPassword" 
-                  placeholder="••••••••" 
+                <input
+                  className="input"
+                  type={showPassword ? 'text' : 'password'}
+                  id="loginPassword"
+                  placeholder="••••••••"
                   autoComplete="current-password"
                   value={password}
-                  onChange={e => { setPassword(e.target.value); setPassError(false); }}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    setMissing({ ...missing, password: false });
+                  }}
                 />
-                <button 
-                  type="button" 
-                  className="icon-btn input-icon-btn icon-btn-sm" 
+                <button
+                  type="button"
+                  className="icon-btn input-icon-btn icon-btn-sm"
                   onClick={() => setShowPassword(!showPassword)}
-                  aria-label="Tampilkan password"
+                  aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
                 >
                   {showPassword ? <EyeOff className="icon-sm" /> : <Eye className="icon-sm" />}
                 </button>
               </div>
               <span className="field-error">Password wajib diisi.</span>
             </div>
-            
-            {errorMsg && (
-              <div style={{ color: 'var(--danger)', fontSize: '13px', textAlign: 'center' }}>
-                {errorMsg}
-              </div>
-            )}
 
-            <div className="admin-login-row-between">
-              <div className="checkbox-row">
-                <input 
-                  type="checkbox" 
-                  id="rememberMe" 
-                  checked={rememberMe}
-                  onChange={e => setRememberMe(e.target.checked)}
-                />
-                <label htmlFor="rememberMe">Ingat saya</label>
-              </div>
+            {errorMsg && <p className="admin-login-error" role="alert">{errorMsg}</p>}
+
+            <div className="checkbox-row">
+              <input
+                type="checkbox"
+                id="rememberMe"
+                checked={rememberMe}
+                onChange={(event) => setRememberMe(event.target.checked)}
+              />
+              <label htmlFor="rememberMe">Ingat saya</label>
             </div>
             <button type="submit" className="btn btn-primary btn-block" disabled={isSubmitting}>
-              <span>{isSubmitting ? 'Memproses...' : 'Masuk'}</span>
+              {isSubmitting ? 'Memproses...' : 'Masuk'}
             </button>
           </form>
-          <div className="admin-login-footnote">
-            <p className="caption">© 2026 STMIK Widya Cipta Dharma</p>
-          </div>
+          <p className="caption admin-login-footnote">© 2026 STMIK Widya Cipta Dharma</p>
         </div>
       </div>
     </div>

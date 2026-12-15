@@ -1,413 +1,167 @@
-"""Build the admin knowledge tree and read chunk details.
+"""Bacaan untuk halaman admin: pohon panduan, rincian chunk, dan status penyuntingan.
 
-Mutation functions are re-exported for the existing admin API.
+Penulisannya (simpan, hapus, embed ulang) ada di chunk_mutations.py.
 """
 
-from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from collections import defaultdict
+from typing import Any
 
 from supabase import Client
 
 from src.admin.auth import ResourceNotFoundError
-from src.admin.chunk_mutations import (
-    ChunkConflictError,
-    delete_chunk,
-    process_chunk_reembed,
-    save_chunk,
-    trigger_reembed,
-)
-from src.utils.page_sorting import smart_page_sort_key as _smart_page_sort_key
-
-__all__ = [
-    "ChunkConflictError",
-    "delete_chunk",
-    "get_chunk_detail",
-    "get_edit_status",
-    "list_knowledge_tree",
-    "process_chunk_reembed",
-    "save_chunk",
-    "trigger_reembed",
-]
+from src.utils.page_sorting import smart_page_sort_key
 
 
-# === DATA STRUCTURES FOR CLARITY ===
-
-@dataclass
-class ChunkSummary:
-    """Summary statistics for the knowledge tree"""
-    total_documents: int
-    total_parents: int
-    total_children: int
-    last_updated_at: str | None = None
-
-
-@dataclass
-class ParentChunk:
-    """Represents a parent document with its children"""
-    parent_id: str
-    title: str
-    child_count: int
-    children: list[dict[str, Any]]
-
-
-@dataclass
-class DocumentSection:
-    """Represents a section within a document"""
-    section: str
-    parents: list[ParentChunk]
-
-
-@dataclass
-class Document:
-    """Represents a complete document with all sections"""
-    domain: str
-    source: str
-    chapters: list[DocumentSection]
-
-
-def list_knowledge_tree_readable(supabase: Client) -> Dict[str, Any]:
-    """
-    Build complete knowledge tree with maximum readability.
-    
-    This function breaks down the complex tree-building logic into
-    clear, understandable steps:
-    
-    1. Fetch raw data from database
-    2. Build parent-to-source mapping
-    3. Group children by parent
-    4. Organize by domain and source
-    5. Format for API response
-    """
-    # Step 1: Get raw data
-    parents_data, children_data = get_knowledge_tree_data(supabase)
-    
-    # Step 2: Build helper mappings
-    parent_to_source = build_parent_source_mapping(children_data)
-    children_by_parent = group_children_by_parent(children_data)
-    
-    # Step 3: Organize into tree structure
-    documents_tree = organize_documents_by_domain_and_source(
-        parents_data, parent_to_source, children_by_parent
+def _fetch_knowledge_rows(supabase: Client) -> tuple[list[dict], list[dict]]:
+    """Ambil seluruh baris parent dan child untuk pohon panduan."""
+    parents = (
+        supabase.table("parent_documents")
+        .select("parent_id, title, domain, section, updated_at")
+        .order("domain")
+        .order("section")
+        .order("parent_id")
+        .execute()
+        .data
     )
-    
-    # Step 4: Calculate summary statistics
-    summary = ChunkSummary(
-        total_documents=len(documents_tree),
-        total_parents=len(parents_data),
-        total_children=len(children_data),
-        last_updated_at=calculate_last_updated_time(parents_data, children_data)
+    children = (
+        supabase.table("child_documents")
+        .select("id, parent_id, title, pages, source, embedding_status, updated_at")
+        .order("parent_id")
+        .execute()
+        .data
     )
-    
-    # Step 5: Format response
-    return format_knowledge_tree_response(documents_tree, summary)
+    return parents, children
 
 
-# === MAIN FUNCTIONS ===
-
-def get_knowledge_tree_data(supabase: Client) -> Tuple[List[Dict], List[Dict]]:
-    """
-    Fetch raw data from database for knowledge tree construction.
-    
-    Returns:
-        Tuple of (parents_data, children_data)
-    """
-    # Get all parent documents with essential fields
-    parents_query = supabase.table("parent_documents").select(
-        "parent_id, title, domain, section, updated_at"
-    ).order("domain").order("section").order("parent_id")
-    
-    parents_result = parents_query.execute()
-    parents_data = parents_result.data
-    
-    # Get all child documents with essential fields
-    children_query = supabase.table("child_documents").select(
-        "id, parent_id, title, pages, source, embedding_status, updated_at"
-    ).order("parent_id")  # Page ordering is handled in Python.
-    
-    children_result = children_query.execute()
-    children_data = children_result.data
-    
-    return parents_data, children_data
-
-
-def build_parent_source_mapping(children_data: List[Dict]) -> Dict[str, str]:
-    """
-    Create mapping from parent_id to source document.
-    
-    Since 'source' is stored in child_documents, we need to map each parent
-    to its source by looking at its first child's source field.
-    """
-    parent_to_source = {}
-    
-    for child in children_data:
-        parent_id = child["parent_id"]
-        child_source = child.get("source")
-        
-        # Use first child's source as representative for the parent
-        if parent_id not in parent_to_source and child_source:
-            parent_to_source[parent_id] = child_source
-    
-    return parent_to_source
-
-
-def group_children_by_parent(children_data: List[Dict]) -> Dict[str, List[Dict]]:
-    """
-    Group child documents by their parent_id for easier lookup.
-    Applies smart sorting to pages within each child.
-    """
-    children_by_parent = {}
-    
-    for child in children_data:
-        parent_id = child["parent_id"]
-        
-        if parent_id not in children_by_parent:
-            children_by_parent[parent_id] = []
-        
-        # Sort pages using smart page sorting
-        pages = child.get("pages") or []
-        if pages:
-            sorted_pages = sorted(pages, key=_smart_page_sort_key)
-        else:
-            sorted_pages = []
-        
-        # Store simplified child info
-        child_info = {
-            "id": child["id"],
-            "title": child["title"],
-            "pages": sorted_pages,  # Use sorted pages
-            "embedding_status": child["embedding_status"]
-        }
-        children_by_parent[parent_id].append(child_info)
-    
-    # Sort children within each parent by first page number
-    for parent_id in children_by_parent:
-        children_by_parent[parent_id].sort(
-            key=lambda child: _smart_page_sort_key(child["pages"][0]) if child["pages"] else (999, 0, "")
+def _group_children(children: list[dict]) -> tuple[dict[str, list[dict]], dict[str, str]]:
+    """Kelompokkan child per parent (terurut halaman) dan tentukan berkas sumber tiap parent."""
+    children_by_parent: dict[str, list[dict]] = defaultdict(list)
+    source_by_parent: dict[str, str] = {}
+    for child in children:
+        children_by_parent[child["parent_id"]].append(
+            {
+                "id": child["id"],
+                "title": child["title"],
+                "pages": _sorted_pages(child.get("pages")),
+                "embedding_status": child["embedding_status"],
+            }
         )
-    
-    return children_by_parent
+        # Nama berkas sumber hanya tersimpan pada child; child pertama mewakili parent-nya.
+        if child.get("source"):
+            source_by_parent.setdefault(child["parent_id"], child["source"])
+    for siblings in children_by_parent.values():
+        siblings.sort(key=_first_page_sort_key)
+    return children_by_parent, source_by_parent
 
 
-def organize_documents_by_domain_and_source(
-    parents_data: List[Dict],
-    parent_to_source: Dict[str, str],
-    children_by_parent: Dict[str, List[Dict]]
-) -> Dict[Tuple[str, str], Dict[str, List[ParentChunk]]]:
-    """
-    Organize all documents by (domain, source) and then by section.
-    
-    Returns:
-        Dictionary with structure: {(domain, source): {section: [parents]}}
-    """
-    documents_tree = {}
-    
-    for parent in parents_data:
-        # Extract parent information
+def _group_documents(
+    parents: list[dict], children_by_parent: dict[str, list[dict]], source_by_parent: dict[str, str]
+) -> dict[tuple[str, str], dict[str, list[dict]]]:
+    """Susun parent menjadi struktur dokumen -> bab (section) -> daftar parent."""
+    # documents[(domain, source)][section] = daftar parent
+    documents: dict[tuple[str, str], dict[str, list[dict]]] = {}
+    for parent in parents:
         parent_id = parent["parent_id"]
-        domain = parent.get("domain", "")
-        section = parent["section"]
-        source = parent_to_source.get(parent_id, "")
-        
-        # Get children for this parent
-        parent_children = children_by_parent.get(parent_id, [])
-        
-        # Create document key
-        document_key = (domain, source)
-        
-        # Initialize document structure if needed
-        if document_key not in documents_tree:
-            documents_tree[document_key] = {}
-        
-        if section not in documents_tree[document_key]:
-            documents_tree[document_key][section] = []
-        
-        # Add parent to the appropriate section
-        parent_chunk = ParentChunk(
-            parent_id=parent_id,
-            title=parent["title"],
-            child_count=len(parent_children),
-            children=parent_children
+        document_key = (parent.get("domain", ""), source_by_parent.get(parent_id, ""))
+        chapters = documents.setdefault(document_key, {})
+        own_children = children_by_parent.get(parent_id, [])
+        chapters.setdefault(parent["section"], []).append(
+            {
+                "parent_id": parent_id,
+                "title": parent["title"],
+                "child_count": len(own_children),
+                "children": own_children,
+            }
         )
-        documents_tree[document_key][section].append(parent_chunk)
-    
-    return documents_tree
+    return documents
 
 
-def calculate_last_updated_time(
-    parents_data: list[dict[str, Any]],
-    children_data: list[dict[str, Any]],
-) -> str | None:
-    """
-    Find the most recent update time from both parents and children.
-    """
-    all_timestamps = []
-    
-    # Collect parent timestamps
-    for parent in parents_data:
-        if parent.get("updated_at"):
-            all_timestamps.append(parent["updated_at"])
-    
-    # Collect children timestamps
-    for child in children_data:
-        if child.get("updated_at"):
-            all_timestamps.append(child["updated_at"])
-    
-    return max(all_timestamps) if all_timestamps else None
+def list_knowledge_tree(supabase: Client) -> dict[str, Any]:
+    """Susun pohon panduan: dokumen, bab (section), parent, lalu child."""
+    parents, children = _fetch_knowledge_rows(supabase)
+    children_by_parent, source_by_parent = _group_children(children)
+    documents = _group_documents(parents, children_by_parent, source_by_parent)
 
-
-def format_knowledge_tree_response(
-    documents_tree: Dict[Tuple[str, str], Dict[str, List[ParentChunk]]],
-    summary: ChunkSummary
-) -> Dict[str, Any]:
-    """
-    Convert internal tree structure to API response format.
-    """
-    documents_list = []
-    
-    for (domain, source), sections_dict in documents_tree.items():
-        # Convert sections to list format
-        chapters_list = []
-        for section_name, parents_list in sections_dict.items():
-            section_data = DocumentSection(
-                section=section_name,
-                parents=[{
-                    "parent_id": p.parent_id,
-                    "title": p.title,
-                    "child_count": p.child_count,
-                    "children": p.children
-                } for p in parents_list]
-            )
-            chapters_list.append({
-                "section": section_data.section,
-                "parents": section_data.parents
-            })
-        
-        # Create document
-        document = Document(
-            domain=domain,
-            source=source,
-            chapters=chapters_list
-        )
-        documents_list.append({
-            "domain": document.domain,
-            "source": document.source,
-            "chapters": document.chapters
-        })
-    
     return {
         "summary": {
-            "total_documents": summary.total_documents,
-            "total_parents": summary.total_parents,
-            "total_children": summary.total_children,
-            "last_updated_at": summary.last_updated_at
+            "total_documents": len(documents),
+            "total_parents": len(parents),
+            "total_children": len(children),
+            "last_updated_at": max(
+                (row["updated_at"] for row in (*parents, *children) if row.get("updated_at")),
+                default=None,
+            ),
         },
-        "documents": documents_list
-    }
-
-
-def get_chunk_detail_readable(child_id: str, supabase: Client) -> Dict[str, Any]:
-    """
-    Get complete details for a single chunk with clear error handling.
-    
-    This combines data from multiple tables:
-    - child_documents: main chunk data
-    - parent_documents: parent information
-    - chunk_edit_logs: latest reembed timestamp
-    """
-    # Step 1: Get the child chunk
-    child_result = supabase.table("child_documents").select("*").eq("id", child_id).limit(1).execute()
-    
-    if not child_result.data:
-        raise ResourceNotFoundError(f"Child chunk {child_id} not found")
-    
-    child_data = child_result.data[0]
-    
-    # Step 2: Get parent information
-    parent_info = None
-    section = child_data.get("section")  # fallback to child's section
-    
-    if child_data.get("parent_id"):
-        parent_result = supabase.table("parent_documents").select(
-            "parent_id, title, section"
-        ).eq("parent_id", child_data["parent_id"]).limit(1).execute()
-        
-        if parent_result.data:
-            parent_data = parent_result.data[0]
-            parent_info = {
-                "parent_id": parent_data["parent_id"],
-                "title": parent_data["title"]
+        "documents": [
+            {
+                "domain": domain,
+                "source": source,
+                "chapters": [
+                    {"section": section, "parents": section_parents}
+                    for section, section_parents in chapters.items()
+                ],
             }
-            section = parent_data["section"]  # prefer parent's section
-    
-    # Step 3: Get latest successful reembed timestamp
-    latest_reembed = None
-    log_result = supabase.table("chunk_edit_logs").select("reembedded_at").eq(
-        "child_id", child_id
-    ).eq("status", "success").order("reembedded_at", desc=True).limit(1).execute()
-    
-    if log_result.data:
-        latest_reembed = log_result.data[0]["reembedded_at"]
-    
-    # Step 4: Format response
-    return {
-        "id": child_data["id"],
-        "title": child_data["title"],
-        "pages": format_pages_for_frontend(child_data.get("pages")),
-        "content": child_data["content"],
-        "embedding_status": child_data["embedding_status"],
-        "reembedded_at": latest_reembed,
-        "parent": parent_info,
-        "section": section,
-        "domain": child_data.get("domain", ""),
-        "source": child_data.get("source", "")
+            for (domain, source), chapters in documents.items()
+        ],
     }
 
 
-def format_pages_for_frontend(pages: Any) -> str:
-    """
-    Convert database pages array to user-friendly string with smart sorting.
-    
-    Examples:
-        ["1", "2"] -> "1, 2"
-        ["12-13"] -> "12-13"
-        ["2", "1", "10"] -> "1, 2, 10"  # Sorted numerically
-        None -> ""
-    """
-    if not pages:
-        return ""
-    if isinstance(pages, list):
-        # Apply smart sorting before joining
-        sorted_pages = sorted(pages, key=_smart_page_sort_key)
-        return ", ".join(str(page) for page in sorted_pages)
-    return str(pages)
+def _sorted_pages(pages: list[str] | None) -> list[str]:
+    """Urutkan nomor halaman secara alami (2 sebelum 10)."""
+    return sorted(pages or [], key=smart_page_sort_key)
 
 
-def get_chunk_edit_status(child_id: str, supabase: Client) -> Optional[Dict[str, Any]]:
-    """
-    Get the latest edit/reembedding status for a chunk.
-    
-    Returns None if no edit history exists.
-    """
-    status_result = supabase.table("chunk_edit_logs").select("*").eq(
-        "child_id", child_id
-    ).order("edited_at", desc=True).limit(1).execute()
-    
-    if not status_result.data:
-        return None
-    
-    log_entry = status_result.data[0]
-    
+def _first_page_sort_key(child: dict) -> tuple:
+    """Urutkan child menurut halaman pertamanya; child tanpa halaman di akhir."""
+    return smart_page_sort_key(child["pages"][0]) if child["pages"] else (2,)
+
+
+def get_chunk_detail(child_id: str, supabase: Client) -> dict[str, Any]:
+    """Rincian satu child beserta parent dan waktu embed ulang terakhirnya."""
+    child = _first_row(supabase.table("child_documents").select("*").eq("id", child_id))
+    if child is None:
+        raise ResourceNotFoundError(f"Child chunk {child_id} not found")
+
+    parent = None
+    if child.get("parent_id"):
+        parent = _first_row(
+            supabase.table("parent_documents")
+            .select("parent_id, title, section")
+            .eq("parent_id", child["parent_id"])
+        )
+    last_reembed = _first_row(
+        supabase.table("chunk_edit_logs")
+        .select("reembedded_at")
+        .eq("child_id", child_id)
+        .eq("status", "success")
+        .order("reembedded_at", desc=True)
+    )
+
     return {
-        "log_id": log_entry["log_id"],
-        "child_id": log_entry["child_id"],
-        "status": log_entry["status"],
-        "error_message": log_entry.get("error_message"),
-        "edited_at": log_entry["edited_at"],
-        "reembedded_at": log_entry.get("reembedded_at")
+        "id": child["id"],
+        "title": child["title"],
+        "pages": ", ".join(_sorted_pages(child.get("pages"))),
+        "content": child["content"],
+        "embedding_status": child["embedding_status"],
+        "reembedded_at": last_reembed["reembedded_at"] if last_reembed else None,
+        "parent": {"parent_id": parent["parent_id"], "title": parent["title"]} if parent else None,
+        "section": parent["section"] if parent else child.get("section"),
+        "domain": child.get("domain", ""),
+        "source": child.get("source", ""),
     }
 
 
-# Stable API names; writes are isolated from the read-only tree/detail helpers.
-list_knowledge_tree = list_knowledge_tree_readable
-get_chunk_detail = get_chunk_detail_readable
-get_edit_status = get_chunk_edit_status
+def get_edit_status(child_id: str, supabase: Client) -> dict[str, Any] | None:
+    """Catatan penyuntingan terakhir satu chunk; None bila belum pernah disunting."""
+    return _first_row(
+        supabase.table("chunk_edit_logs")
+        .select("*")
+        .eq("child_id", child_id)
+        .order("edited_at", desc=True)
+    )
+
+
+def _first_row(query) -> dict[str, Any] | None:
+    """Baris pertama hasil kueri, atau None bila kosong."""
+    rows = query.limit(1).execute().data
+    return rows[0] if rows else None

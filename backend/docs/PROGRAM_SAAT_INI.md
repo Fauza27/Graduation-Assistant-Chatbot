@@ -47,7 +47,6 @@ Panduan halaman dan alur admin frontend ada di [FRONTEND_UI.md](FRONTEND_UI.md).
 | Auth | Verifikasi Google, JWT, dan refresh token | `src/auth/` |
 | Monitoring | Metrik, trace, biaya, dan snapshot konfigurasi | `src/monitoring/` |
 | Evaluation agent | Membaca PDF asli, mencari penyebab gagal, dan merekomendasikan perbaikan | `src/evaluation_agent/` |
-| Evaluasi RAGAS | Evaluasi metrik yang terpisah dari agent investigasi | `src/evaluation/` |
 | Worker manual | Registrasi dokumen, evaluasi batch, dan regression | `scripts/` |
 
 Folder `src/bot/` dan `src/ingestion/` tetap dipertahankan. Detail internal kedua

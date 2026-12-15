@@ -3,12 +3,11 @@ Demo: Review otomatis naskah .docx mahasiswa
 Bukti bahwa python-docx bisa membaca format, struktur, dan konten file Word.
 """
 
-from docx import Document
-from docx.shared import Pt, Cm, Inches
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from collections import Counter, defaultdict
 import re
+from collections import Counter
 from pathlib import Path
+
+from docx import Document
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DOCX_PATH = PROJECT_ROOT / "naskah PI" / "PI_Muhammad_Fauza_REVISED.docx"
@@ -74,7 +73,7 @@ def analyze_document(path: str) -> dict:
         # Line spacing
         if para.paragraph_format.line_spacing is not None:
             spacing = para.paragraph_format.line_spacing
-            if isinstance(spacing, float) or isinstance(spacing, int):
+            if isinstance(spacing, (float, int)):
                 results["line_spacings"][f"{spacing}x"] += 1
             else:
                 results["line_spacings"][f"{pt_to_float(spacing)}pt"] += 1
@@ -106,10 +105,7 @@ def analyze_document(path: str) -> dict:
 
         # Deteksi heading styles
         if para.style and "heading" in para.style.name.lower():
-            results["headings"].append({
-                "level": para.style.name,
-                "text": text[:80],
-            })
+            results["headings"].append({"level": para.style.name, "text": text[:80]})
 
     # Hitung gambar (inline shapes)
     for rel in doc.part.rels.values():

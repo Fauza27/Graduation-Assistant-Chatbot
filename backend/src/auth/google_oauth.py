@@ -1,41 +1,29 @@
-from google.oauth2 import id_token
+"""Verifikasi ID token Google Sign-In untuk login mahasiswa."""
+
+from typing import Any
+
 from google.auth.transport import requests
-from typing import Dict, Any
+from google.oauth2 import id_token
 
 from config.settings import get_settings
 
 settings = get_settings()
 
-def verify_google_id_token(token_string: str) -> Dict[str, Any]:
-    """
-    Verifikasi token Google ID (Secure JWT Flow).
-    
-    Args:
-        token_string: ID token dari Google Identity Services
-        
-    Returns:
-        dict: Payload profil pengguna jika valid (sub, email, name, picture)
-        
+
+class EmailNotVerifiedError(ValueError):
+    """Token Google sah, tetapi emailnya belum diverifikasi."""
+
+
+def verify_google_id_token(token_string: str) -> dict[str, Any]:
+    """Periksa ID token dari Google Identity Services dan kembalikan profilnya.
+
     Raises:
-        ValueError: Jika token tidak valid, kadaluarsa, atau client ID tidak cocok
+        EmailNotVerifiedError: email akun Google belum diverifikasi.
+        ValueError: token tidak sah, kedaluwarsa, atau bukan untuk client ID aplikasi ini.
     """
-    try:
-        # Verifikasi audience (aud) terhadap client ID kita
-        idinfo = id_token.verify_oauth2_token(
-            token_string, 
-            requests.Request(), 
-            settings.GOOGLE_CLIENT_ID
-        )
-
-        # Verify email is confirmed by Google (security best practice)
-        email_verified = idinfo.get("email_verified", False)
-        if not email_verified:
-            raise ValueError(
-                "Email not verified by Google. "
-                "User must verify their email address before using the system."
-            )
-
-        return idinfo
-    except ValueError as e:
-        # Invalid token or email verification failed
-        raise ValueError(f"Google token invalid: {e}")
+    profile = id_token.verify_oauth2_token(
+        token_string, requests.Request(), settings.GOOGLE_CLIENT_ID
+    )
+    if not profile.get("email_verified"):
+        raise EmailNotVerifiedError("Email not verified by Google")
+    return profile

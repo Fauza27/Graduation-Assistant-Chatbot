@@ -1,3 +1,4 @@
+// State global aplikasi mahasiswa (percakapan dan sesi aktif).
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
@@ -12,96 +13,63 @@ export interface CitationSource {
   source?: string;
   pdf_pages?: number[];
 }
-export type MessageRole = 'user' | 'bot';
+
 export interface ChatMessage {
-  role: MessageRole;
+  role: 'user' | 'bot';
   text: string;
   sources?: (CitationSource | string)[];
 }
 
-interface AppState {
+interface AppStore {
   session_id: string | null;
   messages: ChatMessage[];
+  /** True setelah percakapan tersimpan selesai dibaca dari browser. */
   hasHydrated: boolean;
   isDocPanelOpen: boolean;
   activeDoc: string | null;
   isSidebarOpen: boolean;
-  isSidebarCollapsed: boolean;
-}
 
-interface AppActions {
-  addMessage: (role: MessageRole, text: string, sources?: (CitationSource | string)[]) => void;
-  setMessages: (messages: ChatMessage[]) => void;
+  addMessage: (message: ChatMessage) => void;
+  /** Mulai percakapan baru yang masih kosong. */
   resetSession: () => void;
+  openSession: (sessionId: string, messages: ChatMessage[]) => void;
   clearConversation: () => void;
-  setHydrated: (state: boolean) => void;
-  setSessionId: (id: string) => void;
+  markHydrated: () => void;
   setDocPanelOpen: (isOpen: boolean) => void;
   setActiveDoc: (docUrl: string | null) => void;
-  openDocument: (docUrl: string | null) => void;
+  openDocument: (docUrl: string) => void;
   setSidebarOpen: (isOpen: boolean) => void;
-  setSidebarCollapsed: (isCollapsed: boolean) => void;
   toggleSidebar: () => void;
 }
-
-export type AppStore = AppState & AppActions;
-
-const initialState: AppState = {
-  session_id: null,
-  messages: [],
-  hasHydrated: false,
-  isDocPanelOpen: false,
-  activeDoc: null,
-  isSidebarOpen: true,
-  isSidebarCollapsed: false,
-};
 
 export const useAppStore = create<AppStore>()(
   persist(
     (set) => ({
-      ...initialState,
+      session_id: null,
+      messages: [],
+      hasHydrated: false,
+      isDocPanelOpen: false,
+      activeDoc: null,
+      isSidebarOpen: true,
 
-      addMessage: (role, text, sources) =>
-        set((state) => ({
-          messages: [...state.messages, { role, text, sources }],
-        })),
-
-      setMessages: (messages) => set({ messages }),
-
-      resetSession: () =>
-        set({
-          session_id: crypto.randomUUID(),
-          messages: [],
-        }),
-      clearConversation: () => set({
-        session_id: null,
-        messages: [],
-        activeDoc: null,
-        isDocPanelOpen: false,
-      }),
-
-      setHydrated: (hasHydrated) => set({ hasHydrated }),
-      setSessionId: (session_id) => set({ session_id }),
+      addMessage: (message) => set((state) => ({ messages: [...state.messages, message] })),
+      resetSession: () => set({ session_id: crypto.randomUUID(), messages: [] }),
+      openSession: (session_id, messages) => set({ session_id, messages }),
+      clearConversation: () =>
+        set({ session_id: null, messages: [], activeDoc: null, isDocPanelOpen: false }),
+      markHydrated: () => set({ hasHydrated: true }),
 
       setDocPanelOpen: (isDocPanelOpen) => set({ isDocPanelOpen }),
       setActiveDoc: (activeDoc) => set({ activeDoc }),
       openDocument: (activeDoc) => set({ isDocPanelOpen: true, activeDoc }),
-      setSidebarOpen: (isSidebarOpen) => set({ isSidebarOpen, isSidebarCollapsed: !isSidebarOpen }),
-      setSidebarCollapsed: (isSidebarCollapsed) => set({ isSidebarCollapsed, isSidebarOpen: !isSidebarCollapsed }),
-      toggleSidebar: () => set((state) => ({ 
-        isSidebarOpen: !state.isSidebarOpen, 
-        isSidebarCollapsed: state.isSidebarOpen 
-      })),
+
+      setSidebarOpen: (isSidebarOpen) => set({ isSidebarOpen }),
+      toggleSidebar: () => set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),
     }),
     {
       name: 'wcd-chat-storage',
-      partialize: (state) => ({
-        session_id: state.session_id,
-        messages: state.messages,
-      }),
-      onRehydrateStorage: () => (state) => {
-        state?.setHydrated(true);
-      },
-    }
-  )
+      partialize: ({ session_id, messages }) => ({ session_id, messages }),
+      onRehydrateStorage: ({ markHydrated }) => markHydrated,
+    },
+  ),
 );

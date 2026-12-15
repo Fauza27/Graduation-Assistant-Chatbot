@@ -1,8 +1,11 @@
 'use client';
+// Halaman penelaahan pertanyaan penelitian pada dasbor admin.
 
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { resolveCitationUrl } from '@/lib/documentSources';
+import { errorMessage } from '@/lib/errors';
+import { fmtDateTime, witaDay } from '@/lib/monitoringUtils';
 import {
   buildResearchCsv, loadContext, loadParticipants, loadTurns, saveReview,
 } from '@/lib/researchReview';
@@ -15,20 +18,12 @@ const labels: Record<Disposition, string> = {
   practice: 'Latihan antarmuka',
   test: 'Pengujian / dikeluarkan',
 };
-const witaDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Makassar' });
-const witaTime = new Intl.DateTimeFormat('id-ID', {
-  timeZone: 'Asia/Makassar', dateStyle: 'medium', timeStyle: 'short',
-});
-
-const showTime = (value: string) => witaTime.format(new Date(value));
 const emptyPage = { data: [], next_before: null };
 
 export default function ResearchReviewPage() {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [filter, setFilter] = useState<Period>(() => ({
-    start: witaDate.format(new Date(Date.now() - 6 * 86_400_000)),
-    end: witaDate.format(new Date()),
-    code: '',
+    start: witaDay(6), end: witaDay(), code: '',
   }));
   const [applied, setApplied] = useState<Period | null>(null);
   const [turns, setTurns] = useState<Page<Turn>>(emptyPage);
@@ -45,7 +40,7 @@ export default function ResearchReviewPage() {
     let active = true;
     void loadParticipants()
       .then(result => { if (active) setParticipants(result.data); })
-      .catch(err => { if (active) setError(String(err.message || err)); });
+      .catch(err => { if (active) setError(errorMessage(err)); });
     return () => { active = false; };
   }, []);
 
@@ -60,7 +55,7 @@ export default function ResearchReviewPage() {
     try {
       await action();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -123,10 +118,10 @@ export default function ResearchReviewPage() {
       }));
       const link = document.createElement('a');
       link.href = href;
-      link.download = 'pertanyaan-' + applied.start + '-' + applied.end + (applied.code ? '-' + applied.code : '') + '.csv';
+      link.download = ['pertanyaan', applied.start, applied.end, applied.code].filter(Boolean).join('-') + '.csv';
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(href), 1000);
-      setNotice(String(rows.length) + ' pesan yang telah ditelaah diekspor.');
+      setNotice(`${rows.length} pesan yang telah ditelaah diekspor.`);
     });
   }
 
@@ -160,7 +155,7 @@ export default function ResearchReviewPage() {
             <table className={styles.table}>
               <thead><tr><th>Waktu (WITA)</th><th>Peserta</th><th>Pertanyaan</th><th>Status Telaah</th><th>Tindakan</th></tr></thead>
               <tbody>{turns.data.map(turn => <tr key={turn.id} aria-current={selected?.id === turn.id}>
-                <td>{showTime(turn.occurred_at)}</td><td>{turn.participant_code}</td><td>{turn.question}</td>
+                <td>{fmtDateTime(turn.occurred_at)}</td><td>{turn.participant_code}</td><td>{turn.question}</td>
                 <td>{labels[turn.disposition]}</td>
                 <td><button type="button" className="btn btn-outline-gray btn-sm" disabled={busy} onClick={() => openTurn(turn)}>Telaah</button></td>
               </tr>)}</tbody>
@@ -178,7 +173,7 @@ export default function ResearchReviewPage() {
           <h2 ref={detailHeading} tabIndex={-1}>Detail pertanyaan · {selected.participant_code}</h2>
           <button type="button" className="btn btn-outline-gray btn-sm" onClick={() => setSelected(null)}>Tutup detail</button>
         </div>
-        <p className={styles.meta}>{showTime(selected.occurred_at)} WITA · {selected.status}{selected.http_status ? ' · HTTP ' + selected.http_status : ''}{selected.error_source ? ' · ' + selected.error_source : ''}</p>
+        <p className={styles.meta}>{fmtDateTime(selected.occurred_at)} WITA · {selected.status}{selected.http_status ? ' · HTTP ' + selected.http_status : ''}{selected.error_source ? ' · ' + selected.error_source : ''}</p>
         <p className={styles.meta}>ID pesan {selected.request_id}</p>
         <details className={styles.context}>
           <summary>Konteks sebelumnya ({context.data.length} pesan dimuat)</summary>
@@ -188,7 +183,7 @@ export default function ResearchReviewPage() {
             setContext({ data: [...context.data, ...page.data], next_before: page.next_before });
           })}>Muat pesan lebih lama</button>}
           {[...context.data].reverse().map(turn => <div className={styles.original} key={turn.id}>
-            <p className={styles.meta}>{showTime(turn.occurred_at)} · {labels[turn.disposition]}</p>
+            <p className={styles.meta}>{fmtDateTime(turn.occurred_at)} · {labels[turn.disposition]}</p>
             <p><strong>Mahasiswa</strong> {turn.question}</p>
             {turn.answer !== null && <p><strong>Chatbot</strong> {turn.answer}</p>}
           </div>)}

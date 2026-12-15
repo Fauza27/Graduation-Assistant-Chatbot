@@ -37,22 +37,27 @@ def compare(baseline: dict, candidate: dict, baseline_review: dict, candidate_re
             assert candidate_grade in (*GRADE_SCORE, "ambigu")
             assert (baseline_grade == "ambigu") == (candidate_grade == "ambigu")
 
-            cases.append({
-                "id": case_id,
-                "session": prior["name"],
-                "question": old["question"],
-                "baseline": baseline_grade,
-                "candidate": candidate_grade,
-                "reason": override.get("reason"),
-            })
+            cases.append(
+                {
+                    "id": case_id,
+                    "session": prior["name"],
+                    "question": old["question"],
+                    "baseline": baseline_grade,
+                    "candidate": candidate_grade,
+                    "reason": override.get("reason"),
+                }
+            )
             baseline_rows.append(old)
             candidate_rows.append(new)
 
     assert len(cases) == len(baseline_rows) == len(candidate_rows) == 163
     paired = Counter(
-        "ambiguous" if case["baseline"] == "ambigu"
-        else "candidate_better" if GRADE_SCORE[case["candidate"]] > GRADE_SCORE[case["baseline"]]
-        else "baseline_better" if GRADE_SCORE[case["candidate"]] < GRADE_SCORE[case["baseline"]]
+        "ambiguous"
+        if case["baseline"] == "ambigu"
+        else "candidate_better"
+        if GRADE_SCORE[case["candidate"]] > GRADE_SCORE[case["baseline"]]
+        else "baseline_better"
+        if GRADE_SCORE[case["candidate"]] < GRADE_SCORE[case["baseline"]]
         else "tie"
         for case in cases
     )
@@ -81,8 +86,10 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     report = compare(
-        load(args.baseline), load(args.candidate),
-        load(args.baseline_review), load(args.candidate_review),
+        load(args.baseline),
+        load(args.candidate),
+        load(args.baseline_review),
+        load(args.candidate_review),
     )
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({key: report[key] for key in ("grading", "paired", "runtime")}, indent=2))

@@ -24,12 +24,7 @@ def test_contextual_query_is_rewritten_using_prior_memory():
     memory = ConversationMemory()
     memory.add_user_turn("Apa syarat seminar PI?")
     memory.add_assistant_turn("Syaratnya tercantum dalam panduan.")
-    rewrite = Mock(
-        return_value=(
-            "tahapan setelah seminar Penulisan Ilmiah",
-            RewriteMethod.LLM,
-        )
-    )
+    rewrite = Mock(return_value=("tahapan setelah seminar Penulisan Ilmiah", RewriteMethod.LLM))
 
     plan = build_query_plan("kalau sudah selesai, lanjut apa?", memory, rewrite)
 
@@ -56,8 +51,7 @@ def test_explicit_multi_part_query_is_decomposed_without_llm():
 
 def test_conjunction_inside_one_subject_is_not_decomposed():
     plan = build_query_plan(
-        "Apa ketentuan dosen pembimbing dan penguji skripsi?",
-        ConversationMemory(),
+        "Apa ketentuan dosen pembimbing dan penguji skripsi?", ConversationMemory()
     )
 
     assert plan.complexity is QueryComplexity.SIMPLE
@@ -108,10 +102,12 @@ def test_grade_posting_search_keeps_the_original_request_and_its_guide():
     assert plan.search_queries == ("pencantuman nilai KKP pada transkrip",)
     assert plan.resolved_query == plan.normalized_query
     assert plan.rerank_query == plan.normalized_query
-    assert build_query_plan(
-        "Berapa IPK minimal pada transkrip untuk mendaftar ujian PI?",
-        ConversationMemory(),
-    ).is_decomposed is False
+    assert (
+        build_query_plan(
+            "Berapa IPK minimal pada transkrip untuk mendaftar ujian PI?", ConversationMemory()
+        ).is_decomposed
+        is False
+    )
 
 
 def test_clarification_preserves_a_resolved_guide_and_leaves_outside_exams_alone():
@@ -124,16 +120,14 @@ def test_clarification_preserves_a_resolved_guide_and_leaves_outside_exams_alone
     assert build_query_plan(question, memory, rewrite).clarification is None
     assert build_query_plan(question, ConversationMemory()).clarification
     assert build_query_plan(
-        "Berapa hari batas pelaksanaan seminar sejak disetujui pembimbing?",
-        ConversationMemory(),
+        "Berapa hari batas pelaksanaan seminar sejak disetujui pembimbing?", ConversationMemory()
     ).clarification
     assert build_query_plan("Kapan jadwal ujian SIM?", ConversationMemory()).clarification is None
 
 
 def test_non_skripsi_domain_is_carried_to_following_clause():
     plan = build_query_plan(
-        "Apa syarat non skripsi dan bagaimana proses pengajuannya?",
-        ConversationMemory(),
+        "Apa syarat non skripsi dan bagaimana proses pengajuannya?", ConversationMemory()
     )
 
     assert plan.search_queries == (
@@ -155,8 +149,7 @@ def test_more_than_three_clauses_are_capped_without_dropping_content():
 
 def test_named_ta_stages_search_both_guides_without_selecting_a_route():
     plan = build_query_plan(
-        "Apa syarat seminar hasil dan bagaimana proses pendadaran?",
-        ConversationMemory(),
+        "Apa syarat seminar hasil dan bagaimana proses pendadaran?", ConversationMemory()
     )
 
     assert plan.search_queries == (
@@ -195,8 +188,7 @@ def test_explicit_ta_route_does_not_prompt_for_route():
 
 def test_non_skripsi_track_is_carried_to_following_clause():
     plan = build_query_plan(
-        "Apa syarat jalur karya ilmiah dan bagaimana penilaiannya?",
-        ConversationMemory(),
+        "Apa syarat jalur karya ilmiah dan bagaimana penilaiannya?", ConversationMemory()
     )
 
     assert plan.search_queries[-1].endswith("terkait tugas akhir non skripsi")
@@ -204,8 +196,7 @@ def test_non_skripsi_track_is_carried_to_following_clause():
 
 def test_explicit_skripsi_domain_wins_over_generic_track_term():
     plan = build_query_plan(
-        "Apa format karya ilmiah untuk skripsi dan bagaimana penilaiannya?",
-        ConversationMemory(),
+        "Apa format karya ilmiah untuk skripsi dan bagaimana penilaiannya?", ConversationMemory()
     )
 
     assert plan.search_queries[-1].endswith("terkait skripsi")

@@ -4,12 +4,12 @@ Tests verify_session_owner() across all 5 key access scenarios.
 """
 
 import pytest
-from src.monitoring.errors import SessionAccessError, ChatError
+
+from src.monitoring.errors import ChatError, SessionAccessError
 from src.services.session_strategy import InMemorySessionStrategy, verify_session_owner
 
 
 class TestSessionIDORProtection:
-
     def test_session_access_error_inherits_chat_error(self):
         """Pastikan SessionAccessError mewarisi ChatError dengan error_source='security_idor'."""
         err = SessionAccessError("user_A", "user_B")

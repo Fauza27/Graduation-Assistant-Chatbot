@@ -1,206 +1,100 @@
 'use client';
+// Komponen: kolom pohon pengetahuan (dokumen dan parent).
 
-import { useState, useMemo, useCallback } from 'react';
-import { ChevronRight, FileText, Bookmark, FileStack } from 'lucide-react';
-import { KnowledgeTreeResponse, DocumentNode, ChapterNode, ParentNode } from '@/lib/adminTypes';
+import { useState } from 'react';
+import { Bookmark, ChevronRight, FileStack, FileText } from 'lucide-react';
 import { useAdminStore } from '@/lib/adminStore';
+import type { ChapterNode, DocumentNode } from '@/lib/adminTypes';
+import { countChildren, countParents, documentKey, parentKey } from '@/lib/knowledgeTree';
+import EmptyState from './EmptyState';
 
-interface KnowledgeTreeColumnProps {
-  tree: KnowledgeTreeResponse | null;
-  query: string;
-}
+/** Daftar bertingkat dokumen > bab > parent chunk yang bisa dibuka-tutup dan dicari. */
+export default function KnowledgeTreeColumn({ query }: { query: string }) {
+  const { tree, selectedParentKey, selectChild } = useAdminStore();
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
-interface FilteredChapter extends ChapterNode {
-  key: string;
-}
-
-interface ProcessedDocument {
-  docKey: string;
-  document: DocumentNode;
-  filteredChapters: FilteredChapter[];
-  totalParents: number;
-  totalChildren: number;
-}
-
-function useExpansionState() {
-  const [expandedDocs, setExpandedDocs] = useState<Record<string, boolean>>({});
-  const [expandedChaps, setExpandedChaps] = useState<Record<string, boolean>>({});
-
-  const toggleDoc = useCallback((docKey: string) => {
-    setExpandedDocs(prev => ({ ...prev, [docKey]: !prev[docKey] }));
-  }, []);
-
-  const toggleChap = useCallback((chapKey: string) => {
-    setExpandedChaps(prev => ({ ...prev, [chapKey]: !prev[chapKey] }));
-  }, []);
-
-  return { expandedDocs, expandedChaps, toggleDoc, toggleChap };
-}
-
-function matchesSearchQuery(parent: ParentNode, doc: DocumentNode, section: string, query: string): boolean {
-  if (!query) return true;
-  
-  const searchText = `${doc.domain} ${doc.source} ${section} ${parent.title}`.toLowerCase();
-  return searchText.includes(query.toLowerCase());
-}
-
-function useProcessedDocuments(tree: KnowledgeTreeResponse | null, query: string): ProcessedDocument[] {
-  const documents = tree?.documents;
-  
-  return useMemo(() => {
-    if (!documents) return [];
-
-    return documents.map(doc => {
-      const docKey = `${doc.domain}-${doc.source}`;
-      
-      const filteredChapters = doc.chapters
-        .map(chap => {
-          const chapKey = `${docKey}-${chap.section}`;
-          const filteredParents = chap.parents.filter(parent => 
-            matchesSearchQuery(parent, doc, chap.section, query)
-          );
-          return { ...chap, parents: filteredParents, key: chapKey };
-        })
-        .filter(chap => chap.parents.length > 0);
-
-      const totalParents = doc.chapters.reduce((sum, chap) => sum + chap.parents.length, 0);
-      const totalChildren = doc.chapters.reduce((sum, chap) => 
-        sum + chap.parents.reduce((childSum, parent) => childSum + parent.children.length, 0), 0
-      );
-
-      return {
-        docKey,
-        document: doc,
-        filteredChapters,
-        totalParents,
-        totalChildren
-      };
-    }).filter(processed => !query || processed.filteredChapters.length > 0);
-  }, [documents, query]);
-}
-
-function DocumentRow({ processed, isExpanded, onToggle, hasQuery }: {
-  processed: ProcessedDocument;
-  isExpanded: boolean;
-  onToggle: () => void;
-  hasQuery: boolean;
-}) {
-  const { document: doc, totalParents, totalChildren } = processed;
-  const shouldExpand = hasQuery || isExpanded;
-
-  return (
-    <div className="tree-doc depth-1">
-      <button className="tree-row" type="button" onClick={onToggle}>
-        <ChevronRight className={`icon-sm chev ${shouldExpand ? 'rot' : ''}`} />
-        <div className="row-icon"><FileText /></div>
-        <div className="tlabel">{doc.source} ({doc.domain})</div>
-        <div className="tcount">{totalParents} parent | {totalChildren} child</div>
-      </button>
-
-      {shouldExpand && (
-        <ChapterList chapters={processed.filteredChapters} docKey={processed.docKey} hasQuery={hasQuery} />
-      )}
-    </div>
-  );
-}
-
-function ChapterList({ chapters, docKey, hasQuery }: {
-  chapters: FilteredChapter[];
-  docKey: string;
-  hasQuery: boolean;
-}) {
-  const { expandedChaps, toggleChap } = useExpansionState();
-
-  return (
-    <div className="tree-children">
-      {chapters.map(chap => {
-        const isExpanded = !!expandedChaps[chap.key];
-        const shouldExpand = hasQuery || isExpanded;
-        const totalChildren = chap.parents.reduce((sum, parent) => sum + parent.children.length, 0);
-
-        return (
-          <div key={chap.key} className="tree-doc depth-2">
-            <button className="tree-row" type="button" onClick={() => toggleChap(chap.key)}>
-              <ChevronRight className={`icon-sm chev ${shouldExpand ? 'rot' : ''}`} />
-              <div className="row-icon" style={{background: 'var(--gray-100)', color: 'var(--gray-500)'}}>
-                <Bookmark />
-              </div>
-              <div className="tlabel">{chap.section}</div>
-              <div className="tcount">{chap.parents.length} parent | {totalChildren} child</div>
-            </button>
-
-            {shouldExpand && (
-              <ParentList parents={chap.parents} docKey={docKey} section={chap.section} />
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function ParentList({ parents, docKey, section }: {
-  parents: ParentNode[];
-  docKey: string;
-  section: string;
-}) {
-  const { selectedParentKey, selectChild } = useAdminStore();
-
-  return (
-    <div className="tree-children">
-      {parents.map(parent => {
-        const parentKey = `${docKey}-${section}-${parent.parent_id}`;
-        const isSelected = selectedParentKey === parentKey;
-
-        return (
-          <div key={parentKey} className="tree-doc depth-3">
-            <button 
-              className={`tree-row ${isSelected ? 'selected' : ''}`}
-              type="button"
-              onClick={() => selectChild(null, parentKey)}
-            >
-              <div className="row-icon"><FileStack /></div>
-              <div className="tlabel" title={parent.title}>{parent.title}</div>
-              <div className="tcount">{parent.child_count} child</div>
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function EmptyState() {
-  return (
-    <div className="empty-state">
-      <div className="empty-icon"><FileStack /></div>
-      <h3>Belum ada data</h3>
-      <p>Knowledge base saat ini kosong atau sedang dimuat.</p>
-    </div>
-  );
-}
-
-export default function KnowledgeTreeColumn({ tree, query }: KnowledgeTreeColumnProps) {
-  const { expandedDocs, toggleDoc } = useExpansionState();
-  const processedDocuments = useProcessedDocuments(tree, query);
-
-  if (!tree?.documents) {
-    return <EmptyState />;
+  if (!tree) {
+    return (
+      <EmptyState icon={FileStack} title="Belum ada data">
+        Knowledge base saat ini kosong atau sedang dimuat.
+      </EmptyState>
+    );
   }
 
-  const hasQuery = !!query.trim();
+  const keyword = query.trim().toLowerCase();
+  // Saat mencari, semua tingkat yang cocok langsung terbuka.
+  const isOpen = (key: string) => keyword !== '' || Boolean(expanded[key]);
+  const toggle = (key: string) => setExpanded((current) => ({ ...current, [key]: !current[key] }));
 
-  return (
-    <>
-      {processedDocuments.map(processed => (
-        <DocumentRow
-          key={processed.docKey}
-          processed={processed}
-          isExpanded={!!expandedDocs[processed.docKey]}
-          onToggle={() => toggleDoc(processed.docKey)}
-          hasQuery={hasQuery}
-        />
-      ))}
-    </>
-  );
+  return tree.documents
+    .map((doc) => ({ doc, docKey: documentKey(doc), chapters: matchingChapters(doc, keyword) }))
+    .filter(({ chapters }) => !keyword || chapters.length > 0)
+    .map(({ doc, docKey, chapters }) => (
+      <div key={docKey} className="tree-doc depth-1">
+        <button className="tree-row" type="button" onClick={() => toggle(docKey)}>
+          <Chevron isOpen={isOpen(docKey)} />
+          <div className="row-icon"><FileText /></div>
+          <div className="tlabel">{doc.source} ({doc.domain})</div>
+          <ChunkCount chapters={doc.chapters} />
+        </button>
+
+        {isOpen(docKey) && (
+          <div className="tree-children">
+            {chapters.map((chapter) => {
+              const chapterKey = `${docKey}-${chapter.section}`;
+              return (
+                <div key={chapterKey} className="tree-doc depth-2">
+                  <button className="tree-row" type="button" onClick={() => toggle(chapterKey)}>
+                    <Chevron isOpen={isOpen(chapterKey)} />
+                    <div className="row-icon row-icon-muted"><Bookmark /></div>
+                    <div className="tlabel">{chapter.section}</div>
+                    <ChunkCount chapters={[chapter]} />
+                  </button>
+
+                  {isOpen(chapterKey) && (
+                    <div className="tree-children">
+                      {chapter.parents.map((parent) => {
+                        const key = parentKey(docKey, chapter.section, parent.parent_id);
+                        return (
+                          <div key={key} className="tree-doc depth-3">
+                            <button
+                              className={`tree-row ${selectedParentKey === key ? 'selected' : ''}`}
+                              type="button"
+                              onClick={() => selectChild(null, key)}
+                            >
+                              <div className="row-icon"><FileStack /></div>
+                              <div className="tlabel" title={parent.title}>{parent.title}</div>
+                              <div className="tcount">{parent.children.length} child</div>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    ));
 }
+
+/** Bab yang memuat parent chunk cocok, hanya dengan parent yang cocok itu. */
+function matchingChapters(doc: DocumentNode, keyword: string): ChapterNode[] {
+  return doc.chapters
+    .map((chapter) => ({
+      ...chapter,
+      parents: chapter.parents.filter((parent) =>
+        `${doc.domain} ${doc.source} ${chapter.section} ${parent.title}`.toLowerCase().includes(keyword)),
+    }))
+    .filter((chapter) => chapter.parents.length > 0);
+}
+
+const Chevron = ({ isOpen }: { isOpen: boolean }) => (
+  <ChevronRight className={`icon-sm chev ${isOpen ? 'rot' : ''}`} />
+);
+
+const ChunkCount = ({ chapters }: { chapters: ChapterNode[] }) => (
+  <div className="tcount">{countParents(chapters)} parent | {countChildren(chapters)} child</div>
+);

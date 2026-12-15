@@ -1,4 +1,4 @@
-"""Explicit, credential-free configuration and implementation provenance."""
+"""Rekam konfigurasi dan sidik berkas pipeline, tanpa menyentuh kredensial."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from pathlib import Path
 
 from config.settings import get_settings
 from src.retrieval.reranker import DEFAULT_MAX_CONTENT_CHARS
-
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SETTING_NAMES = (
@@ -36,6 +35,7 @@ SOURCE_FILES = (
     "src/retrieval/parent_child.py",
     "src/retrieval/pipeline.py",
     "src/retrieval/reranker.py",
+    "src/retrieval/retrieval_trace.py",
     "src/generation/chain.py",
     "src/generation/memory.py",
     "src/generation/summarizer.py",
@@ -46,6 +46,7 @@ SOURCE_FILES = (
 
 
 def capture_pipeline_snapshot(settings=None) -> dict:
+    """Potret konfigurasi pipeline dan checksum berkasnya untuk satu request."""
     settings = settings or get_settings()
     return {
         "app_version": settings.VERSION,
@@ -57,8 +58,5 @@ def capture_pipeline_snapshot(settings=None) -> dict:
 
 
 def implementation_checksums() -> dict[str, str]:
-    """Hash only fixed pipeline files; never inspect .env or credentials."""
-    return {
-        name: sha256((PROJECT_ROOT / name).read_bytes()).hexdigest()
-        for name in SOURCE_FILES
-    }
+    """Hash hanya berkas pipeline tetap; tidak pernah membaca .env atau kredensial."""
+    return {name: sha256((PROJECT_ROOT / name).read_bytes()).hexdigest() for name in SOURCE_FILES}

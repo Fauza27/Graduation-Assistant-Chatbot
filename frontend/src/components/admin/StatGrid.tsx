@@ -1,74 +1,35 @@
-'use client';
+// Komponen: ringkasan statistik pengetahuan dalam bentuk kisi.
+import { Box, Clock, FileText, Layers } from 'lucide-react';
+import type { SummaryStats } from '@/lib/adminTypes';
+import { fmtDateTime } from '@/lib/monitoringUtils';
 
-import { FileText, Layers, Box, Clock } from 'lucide-react';
-import { SummaryStats } from '@/lib/adminTypes';
-
-interface StatGridProps {
-  summary?: SummaryStats;
-}
-
-export default function StatGrid({ summary }: StatGridProps) {
-  if (!summary) return null;
-
-  // Format date to match mockup: "10 Agu 2026 10.55" with "WIB" as sub
-  const formatDate = (isoString: string) => {
-    const d = new Date(isoString);
-    if (isNaN(d.getTime())) return { date: 'Belum pernah', sub: '' };
-    const dateStr = d.toLocaleDateString('id-ID', {
-      day: 'numeric', month: 'short', year: 'numeric',
-    });
-    const timeStr = d.toLocaleTimeString('id-ID', {
-      hour: '2-digit', minute: '2-digit', hour12: false
-    }).replace(':', '.');
-    return { date: `${dateStr} ${timeStr}`, sub: 'WIB' };
-  };
-
-  const lastUpdated = formatDate(summary.last_updated_at);
+export default function StatGrid({ summary }: { summary: SummaryStats }) {
+  const { last_updated_at: updatedAt } = summary;
+  const stats = [
+    { icon: FileText, label: 'Total Dokumen', value: summary.total_documents, unit: 'dokumen' },
+    { icon: Layers, label: 'Total Parent Chunk', value: summary.total_parents, unit: 'parent' },
+    { icon: Box, label: 'Total Child Chunk', value: summary.total_children, unit: 'child chunk' },
+    {
+      icon: Clock,
+      label: 'Terakhir Diupdate',
+      value: updatedAt ? fmtDateTime(updatedAt) : 'Belum pernah',
+      unit: updatedAt ? 'WITA' : '',
+      isDate: true,
+    },
+  ];
 
   return (
-    <div className="stat-grid" id="statGrid">
-      <div className="card stat-card">
-        <div className="stat-icon">
-          <FileText strokeWidth={2} />
-        </div>
-        <div className="stat-meta">
-          <div className="stat-label">Total Dokumen</div>
-          <div className="stat-value">{summary.total_documents}</div>
-          <div className="stat-sub">dokumen</div>
-        </div>
-      </div>
-      <div className="card stat-card">
-        <div className="stat-icon">
-          <Layers strokeWidth={2} />
-        </div>
-        <div className="stat-meta">
-          <div className="stat-label">Total Parent Chunk</div>
-          <div className="stat-value">{summary.total_parents}</div>
-          <div className="stat-sub">parent</div>
-        </div>
-      </div>
-      <div className="card stat-card">
-        <div className="stat-icon">
-          <Box strokeWidth={2} />
-        </div>
-        <div className="stat-meta">
-          <div className="stat-label">Total Child Chunk</div>
-          <div className="stat-value">{summary.total_children}</div>
-          <div className="stat-sub">child chunk</div>
-        </div>
-      </div>
-      <div className="card stat-card">
-        <div className="stat-icon">
-          <Clock strokeWidth={2} />
-        </div>
-        <div className="stat-meta">
-          <div className="stat-label">Terakhir Diupdate</div>
-          <div className="stat-value" style={{ fontSize: '15px', marginTop: '4px' }}>
-            {lastUpdated.date}
+    <div className="stat-grid">
+      {stats.map(({ icon: Icon, label, value, unit, isDate }) => (
+        <div key={label} className="card stat-card">
+          <div className="stat-icon"><Icon /></div>
+          <div className="stat-meta">
+            <div className="stat-label">{label}</div>
+            <div className={`stat-value ${isDate ? 'stat-value-date' : ''}`}>{value}</div>
+            <div className="stat-sub">{unit}</div>
           </div>
-          <div className="stat-sub">{lastUpdated.sub}</div>
         </div>
-      </div>
+      ))}
     </div>
   );
 }

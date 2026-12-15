@@ -26,7 +26,9 @@ def test_unrelated_answer_does_not_inherit_an_irrelevant_retrieval_source():
     assert build_sources(documents, answer="Berdasarkan Buku Panduan PI, syaratnya tertera.")
     assert build_sources(documents, answer="Syaratnya tertera. Referensi: Buku Panduan PI.")
     assert build_sources(documents, answer="Syaratnya tertera.\nSumber:\n- Buku Panduan PI.")
-    assert build_sources(documents, answer="Menurut **Buku Panduan PI, BAB II**, syaratnya tertera.")
+    assert build_sources(
+        documents, answer="Menurut **Buku Panduan PI, BAB II**, syaratnya tertera."
+    )
     assert build_sources(documents, answer="**Sumber:** _Panduan PI_, hlm. 7.")
     assert build_sources(documents, answer="Silakan unggah Buku Panduan PI terlebih dahulu.") == []
     assert build_sources(documents, answer="Ya. **Buku Panduan PI** menyebutkan ketentuan itu.")
@@ -43,22 +45,30 @@ def test_comparison_links_each_cited_guide_before_additional_passages():
     answer = "Sumber **Buku Panduan PI, Bagian A** dan **Buku Panduan NON_SKRIPSI, Bagian B**:"
 
     assert [source["parent_id"] for source in build_sources(documents, answer=answer)] == [
-        "pi-1", "non-skripsi-1", "pi-2",
+        "pi-1",
+        "non-skripsi-1",
+        "pi-2",
     ]
-    assert build_sources(
-        documents, answer="Apakah yang Anda maksud Buku Panduan PI atau Buku Panduan Non-Skripsi?"
-    ) == []
+    assert (
+        build_sources(
+            documents,
+            answer="Apakah yang Anda maksud Buku Panduan PI atau Buku Panduan Non-Skripsi?",
+        )
+        == []
+    )
 
 
 def test_raw_reranker_scores_are_not_exposed_as_document_facts():
-    context = format_context([
-        {
-            "content": "Mahasiswa wajib memenuhi persyaratan.",
-            "source": "panduan_skripsi.pdf",
-            "cross_encoder_score": -3.82,
-            "score_source": "cross_encoder",
-        }
-    ])
+    context = format_context(
+        [
+            {
+                "content": "Mahasiswa wajib memenuhi persyaratan.",
+                "source": "panduan_skripsi.pdf",
+                "cross_encoder_score": -3.82,
+                "score_source": "cross_encoder",
+            }
+        ]
+    )
     assert "Mahasiswa wajib" in context
     assert "-3.82" not in context
     assert "Relevansi" not in context

@@ -3,17 +3,15 @@ Unit tests for hybrid_search.py FTS fallback when embedding is None.
 """
 
 from unittest.mock import Mock, patch
+
 from src.retrieval.hybrid_search import HybridSearcher
 
 
 class TestHybridSearchFTSFallback:
-
     @patch.object(HybridSearcher, "_create_embedding")
     @patch.object(HybridSearcher, "_fts_fallback")
     def test_search_falls_back_to_fts_when_embedding_fails(
-        self,
-        mock_fts_fallback,
-        mock_create_embedding,
+        self, mock_fts_fallback, mock_create_embedding
     ):
         """Saat embedding gagal (None), search memanggil _fts_fallback alih-alih mengembalikan list kosong."""
         mock_create_embedding.return_value = None
@@ -64,9 +62,7 @@ class TestHybridSearchFTSFallback:
 
         searcher = HybridSearcher(supabase_client=mock_sb)
         rows = searcher._fts_fallback(
-            expanded_query="query text",
-            filters={"section": "BAB I"},
-            match_count=5,
+            expanded_query="query text", filters={"section": "BAB I"}, match_count=5
         )
 
         assert len(rows) == 1

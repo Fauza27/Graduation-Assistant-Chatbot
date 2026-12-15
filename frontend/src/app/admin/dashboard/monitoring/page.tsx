@@ -1,16 +1,16 @@
 'use client';
+// Halaman monitoring pada dasbor admin.
 
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import {
-  CircleHelp, Clock, Database, FileSearch, Hourglass, MessagesSquare, ServerCrash, Timer, TriangleAlert,
-} from 'lucide-react';
+import { CircleHelp, MessagesSquare } from 'lucide-react';
+import { errorMessage } from '@/lib/errors';
 import { getDomains, getProblems, getSummary, getTopSections } from '@/lib/monitoringApi';
 import type {
-  DomainCount, FailureKind, Period, ProblemPage, Section, Summary, TopSections,
+  DomainCount, Period, ProblemPage, Section, Summary, TopSections,
 } from '@/lib/monitoringTypes';
 import {
-  fmtDateTime, fmtSeconds, fmtThousand, formatChannel, formatDomain, KIND_HINTS, KIND_LABELS, MONITORING_START, witaDay,
+  fmtDateTime, fmtThousand, formatChannel, formatDomain, KIND_HINTS, KIND_LABELS, MONITORING_START, witaDay,
 } from '@/lib/monitoringUtils';
 import HBarList from '@/components/monitoring/HBarList';
 import QueryDetailModal from '@/components/monitoring/QueryDetailModal';
@@ -23,15 +23,6 @@ interface Report {
   sections: TopSections;
   domains: DomainCount[];
 }
-
-const FAILURE_CARDS = [
-  { kind: 'quota', icon: Hourglass },
-  { kind: 'model', icon: ServerCrash },
-  { kind: 'retrieval', icon: FileSearch },
-  { kind: 'database', icon: Database },
-  { kind: 'timeout', icon: Timer },
-  { kind: 'other', icon: TriangleAlert },
-] as const satisfies readonly { kind: FailureKind; icon: unknown }[];
 
 export default function MonitoringPage() {
   const [filter, setFilter] = useState<Period>(() => ({
@@ -50,7 +41,7 @@ export default function MonitoringPage() {
       .then(([summary, problems, sections, domains]) => {
         if (active) setReport({ summary: summary.data, problems, sections: sections.data, domains: domains.data });
       })
-      .catch((reason) => { if (active) setError(messageOf(reason)); });
+      .catch((reason) => { if (active) setError(errorMessage(reason)); });
     return () => { active = false; };
   }, [period]);
 
@@ -70,7 +61,7 @@ export default function MonitoringPage() {
         problems: { data: [...report.problems.data, ...page.data], next_offset: page.next_offset },
       });
     } catch (reason) {
-      setError(messageOf(reason));
+      setError(errorMessage(reason));
     }
   }
 
@@ -110,7 +101,7 @@ export default function MonitoringPage() {
         </>
       )}
 
-      <QueryDetailModal key={detailId} requestId={detailId} onClose={() => setDetailId(null)} />
+      {detailId && <QueryDetailModal requestId={detailId} onClose={() => setDetailId(null)} />}
     </div>
   );
 }
@@ -122,15 +113,8 @@ function SummaryCards({ summary }: { summary: Summary }) {
   return (
     <div className="astat-grid">
       <StatCard label="Total pertanyaan" value={fmtThousand(summary.total)} icon={MessagesSquare} />
-      {FAILURE_CARDS.map(({ kind, icon }) => (
-        <StatCard key={kind} label={KIND_LABELS[kind]}
-          icon={icon} color="coral" value={fmtThousand(summary.failed[kind])} note={share(summary.failed[kind])}
-          hint={KIND_HINTS[kind]} warn={summary.failed[kind] > 0} />
-      ))}
       <StatCard label={KIND_LABELS.unanswered} value={fmtThousand(summary.unanswered)} icon={CircleHelp} color="amber"
         note={share(summary.unanswered)} hint={KIND_HINTS.unanswered} />
-      <StatCard label="Median waktu jawab" value={fmtSeconds(summary.median_ms)} icon={Clock} color="teal"
-        note="dari pertanyaan yang berhasil diproses" />
     </div>
   );
 }
@@ -219,8 +203,4 @@ function DomainsPanel({ domains, total }: { domains: DomainCount[]; total: numbe
 function sectionName(section: Section): string {
   if (!section.title) return `${section.parent_id} (bagian sudah dihapus)`;
   return `${formatDomain(section.domain)} · ${section.title}`;
-}
-
-function messageOf(reason: unknown): string {
-  return reason instanceof Error ? reason.message : 'Gagal memuat data.';
 }

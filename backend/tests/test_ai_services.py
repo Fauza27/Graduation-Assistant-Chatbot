@@ -2,21 +2,16 @@
 Tests for AI services (Retrieval-First Architecture).
 """
 
-import pytest
 from unittest.mock import Mock, patch
 
-from src.services.ai_services import (
-    chat,
-    get_or_create_memory,
-    clear_session,
-    get_session_stats,
-)
+import pytest
+
 from src.generation.memory import ConversationMemory
 from src.retrieval.pipeline import RetrievalResult
+from src.services.ai_services import chat, clear_session, get_or_create_memory, get_session_stats
 
 
 class TestAIServices:
-
     def test_get_or_create_memory_new_session(self):
         """Test creating new memory for new session."""
         session_id = "test_session_1"
@@ -46,6 +41,7 @@ class TestAIServices:
 
         memory = get_or_create_memory(session_id)
         from src.services.ai_services import _save_memory_if_needed
+
         _save_memory_if_needed(session_id, memory)
 
         result = clear_session(session_id)
@@ -82,7 +78,7 @@ class TestAIServices:
         assert result["error"] == "missing_session_id"
 
     @patch("src.services.ai_services.get_rag_generator")
-    @patch("src.retrieval.pipeline.run_retrieval")
+    @patch("src.services.ai_services.run_retrieval")
     def test_chat_rag_flow(self, mock_run_retrieval, mock_get_rag_generator):
         """Test standard RAG chat flow."""
         mock_retrieval_result = RetrievalResult(
@@ -103,16 +99,11 @@ class TestAIServices:
         mock_generator = Mock()
         mock_generator.generate.return_value = {
             "answer": "Syarat KKP adalah minimal 100 SKS.",
-            "prompt_tokens": 100,
-            "completion_tokens": 20,
+            "sources": [{"title": "Panduan KKP"}],
         }
         mock_get_rag_generator.return_value = mock_generator
 
-        result = chat(
-            query="apa syarat kkp?",
-            session_id="test_session_rag",
-            username="testuser",
-        )
+        result = chat(query="apa syarat kkp?", session_id="test_session_rag", username="testuser")
 
         assert result["answer"] == "Syarat KKP adalah minimal 100 SKS."
         assert result["num_docs"] == 1
@@ -138,7 +129,7 @@ class TestAIServices:
             assert result["error_type"] == "RuntimeError"
 
     @patch("src.services.ai_services.get_rag_generator")
-    @patch("src.retrieval.pipeline.run_retrieval")
+    @patch("src.services.ai_services.run_retrieval")
     def test_ambiguous_exam_waits_for_scope_then_resumes_original_question(
         self, mock_run_retrieval, mock_get_rag_generator
     ):
@@ -168,7 +159,7 @@ class TestAIServices:
         assert "KKP" in resolved
 
     @patch("src.services.ai_services.get_rag_generator")
-    @patch("src.retrieval.pipeline.run_retrieval")
+    @patch("src.services.ai_services.run_retrieval")
     def test_semhas_answers_with_ta_sources_before_asking_and_resumes_question(
         self, mock_run_retrieval, mock_get_rag_generator
     ):
@@ -209,7 +200,7 @@ class TestAIServices:
         assert mock_run_retrieval.call_args.kwargs["query"].endswith("Tugas Akhir Non Skripsi?")
 
     @patch("src.services.ai_services.get_rag_generator")
-    @patch("src.retrieval.pipeline.run_retrieval")
+    @patch("src.services.ai_services.run_retrieval")
     def test_pdd_without_ta_evidence_does_not_generate_using_kkp(
         self, mock_run_retrieval, mock_get_rag_generator
     ):

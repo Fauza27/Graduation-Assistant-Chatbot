@@ -11,7 +11,6 @@ import csv
 import json
 from pathlib import Path
 
-
 FIELDS = (
     "case_id",
     "session",
@@ -39,9 +38,7 @@ FIELDS = (
 )
 
 
-def export_replay(
-    replay_path: Path, output_path: Path, *, reference_only: bool = False,
-) -> int:
+def export_replay(replay_path: Path, output_path: Path, *, reference_only: bool = False) -> int:
     if output_path.exists():
         raise FileExistsError(f"Review sheet already exists: {output_path}")
 
@@ -54,37 +51,43 @@ def export_replay(
         for interaction in session["interactions"]:
             sources = interaction.get("sources") or []
             usage = interaction.get("usage") or {}
-            rows.append({
-                "case_id": f"S{int(session_id):02d}Q{interaction['index']:02d}",
-                "session": f"S{int(session_id):02d}" if reference_only else session["name"],
-                "question_index": interaction["index"],
-                "question": interaction["question"],
-                "domain_label": "",
-                "question_type": "",
-                "context_intent": "",
-                "answerability": "",
-                "expected_answer": "",
-                "evidence": "",
-                "answer": "" if reference_only else interaction.get("answer", ""),
-                "baseline_answer": "" if reference_only else interaction.get("baseline_answer", ""),
-                "resolved_query": "" if reference_only else (
-                    interaction.get("query_plan") or {}
-                ).get("resolved_query", ""),
-                "source_sections": "" if reference_only else " | ".join(
-                    source.get("section", "") for source in sources
-                ),
-                "source_parent_ids": "" if reference_only else " | ".join(
-                    source.get("parent_id", "") for source in sources
-                ),
-                "num_docs": "" if reference_only else interaction.get("num_docs", ""),
-                "elapsed_seconds": "" if reference_only else interaction.get("elapsed_seconds", ""),
-                "input_tokens": "" if reference_only else usage.get("input_tokens", ""),
-                "output_tokens": "" if reference_only else usage.get("output_tokens", ""),
-                "cost_usd": "" if reference_only else usage.get("cost_usd", ""),
-                "human_status": "",
-                "error_category": "",
-                "reviewer_notes": "",
-            })
+            rows.append(
+                {
+                    "case_id": f"S{int(session_id):02d}Q{interaction['index']:02d}",
+                    "session": f"S{int(session_id):02d}" if reference_only else session["name"],
+                    "question_index": interaction["index"],
+                    "question": interaction["question"],
+                    "domain_label": "",
+                    "question_type": "",
+                    "context_intent": "",
+                    "answerability": "",
+                    "expected_answer": "",
+                    "evidence": "",
+                    "answer": "" if reference_only else interaction.get("answer", ""),
+                    "baseline_answer": ""
+                    if reference_only
+                    else interaction.get("baseline_answer", ""),
+                    "resolved_query": ""
+                    if reference_only
+                    else (interaction.get("query_plan") or {}).get("resolved_query", ""),
+                    "source_sections": ""
+                    if reference_only
+                    else " | ".join(source.get("section", "") for source in sources),
+                    "source_parent_ids": ""
+                    if reference_only
+                    else " | ".join(source.get("parent_id", "") for source in sources),
+                    "num_docs": "" if reference_only else interaction.get("num_docs", ""),
+                    "elapsed_seconds": ""
+                    if reference_only
+                    else interaction.get("elapsed_seconds", ""),
+                    "input_tokens": "" if reference_only else usage.get("input_tokens", ""),
+                    "output_tokens": "" if reference_only else usage.get("output_tokens", ""),
+                    "cost_usd": "" if reference_only else usage.get("cost_usd", ""),
+                    "human_status": "",
+                    "error_category": "",
+                    "reviewer_notes": "",
+                }
+            )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8-sig", newline="") as file:
@@ -99,7 +102,8 @@ def main() -> None:
     parser.add_argument("replay", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument(
-        "--reference-only", action="store_true",
+        "--reference-only",
+        action="store_true",
         help="Hide model answers, retrieval traces, and metrics while writing the answer key",
     )
     args = parser.parse_args()

@@ -12,27 +12,54 @@ from src.retrieval.query_planner import QueryPlan
 def test_replay_discards_labels_and_only_remembers_new_answers(tmp_path, monkeypatch):
     baseline = tmp_path / "baseline.json"
     output = tmp_path / "output.json"
-    baseline.write_text(json.dumps({
-        "sessions": [
-            {"name": "first", "interactions": [
-                {"index": 1, "question": "Pertanyaan pertama?", "answer": "OLD_ANSWER_SECRET",
-                 "expected_answer": "EXPECTED_SECRET", "human_status": "LABEL_SECRET"},
-                {"index": 2, "question": "Lalu langkahnya?", "answer": "OLD_ANSWER_SECRET"},
-            ]},
-            {"name": "second", "interactions": [
-                {"index": 1, "question": "Pertanyaan sesi baru?", "answer": "OLD_ANSWER_SECRET"},
-            ]},
-        ],
-    }), encoding="utf-8")
+    baseline.write_text(
+        json.dumps(
+            {
+                "sessions": [
+                    {
+                        "name": "first",
+                        "interactions": [
+                            {
+                                "index": 1,
+                                "question": "Pertanyaan pertama?",
+                                "answer": "OLD_ANSWER_SECRET",
+                                "expected_answer": "EXPECTED_SECRET",
+                                "human_status": "LABEL_SECRET",
+                            },
+                            {
+                                "index": 2,
+                                "question": "Lalu langkahnya?",
+                                "answer": "OLD_ANSWER_SECRET",
+                            },
+                        ],
+                    },
+                    {
+                        "name": "second",
+                        "interactions": [
+                            {
+                                "index": 1,
+                                "question": "Pertanyaan sesi baru?",
+                                "answer": "OLD_ANSWER_SECRET",
+                            }
+                        ],
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
 
     histories = []
+
     def plan(question, memory):
         histories.append([turn.content for turn in memory.turns])
         return QueryPlan(question, question, question, (question,), question, RewriteMethod.NONE)
 
     generator = Mock()
     generator.generate.side_effect = [
-        {"answer": "NEW_ANSWER_1"}, {"answer": "NEW_ANSWER_2"}, {"answer": "NEW_ANSWER_3"},
+        {"answer": "NEW_ANSWER_1"},
+        {"answer": "NEW_ANSWER_2"},
+        {"answer": "NEW_ANSWER_3"},
     ]
     collector = Mock()
     collector.to_trace_row.return_value = {}
@@ -41,11 +68,15 @@ def test_replay_discards_labels_and_only_remembers_new_answers(tmp_path, monkeyp
     monkeypatch.setattr(replay, "clear_current", lambda: None)
     monkeypatch.setattr(replay, "pipeline_fingerprint", lambda: "source-version")
     monkeypatch.setattr(replay, "build_query_plan", plan)
-    monkeypatch.setattr(replay, "run_retrieval", lambda *args: SimpleNamespace(parent_documents=[], num_docs=0))
+    monkeypatch.setattr(
+        replay, "run_retrieval", lambda *args: SimpleNamespace(parent_documents=[], num_docs=0)
+    )
     monkeypatch.setattr(replay, "get_rag_generator", lambda: generator)
-    monkeypatch.setattr(replay.sys, "argv", [
-        "replay", str(baseline), "--sessions", "1", "2", "--output", str(output),
-    ])
+    monkeypatch.setattr(
+        replay.sys,
+        "argv",
+        ["replay", str(baseline), "--sessions", "1", "2", "--output", str(output)],
+    )
 
     replay.main()
 

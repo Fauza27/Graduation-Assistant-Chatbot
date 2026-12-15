@@ -1,0 +1,21 @@
+# Aturan format dan pemeriksaan kode. Jalankan: ruff format . && ruff check .
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+include = ["application.py", "main.py", "config/**/*.py", "src/**/*.py", "scripts/**/*.py", "tests/**/*.py"]
+extend-exclude = ["src/generation/intent_classifier/ga_dibutuhin_lagi"]
+
+[tool.ruff.format]
+skip-magic-trailing-comma = true
+
+[tool.ruff.lint]
+# E/F: kesalahan dasar, I: urutan import, B: pola rawan bug, UP: sintaks Python modern, SIM: penyederhanaan
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E501", "B008", "B905", "UP038"]
+
+[tool.ruff.lint.per-file-ignores]
+# Skrip ini menambahkan folder proyek ke sys.path sebelum mengimpor modul aplikasi.
+"scripts/database/*.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false

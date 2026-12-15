@@ -1,76 +1,54 @@
-"""
-Taksonomi error kustom untuk klasifikasi `error_source` di request_metrics.
+"""Jenis error di alur chat, untuk kolom `error_source` dan kode HTTP-nya.
 
-Dua cara pakai:
-
-1. Raise exception spesifik (ValidationServiceError, dst.) di titik yang
-   kita kontrol sendiri — paling akurat.
-
-2. Untuk exception dari library pihak ketiga (openai-python, supabase-py,
-   httpx) yang belum kita bungkus manual, gunakan classify_exception()
-   sebagai fallback berbasis module exception.
+Error yang kita lempar sendiri memakai class di bawah. Error dari library pihak
+ketiga yang belum dibungkus dikenali oleh classify_exception() dari nama modulnya.
 """
 
 from __future__ import annotations
 
 
 class ChatError(Exception):
-    """Base exception untuk semua error di alur chat."""
+    """Induk semua error di alur chat."""
 
     error_source = "unknown"
-
-
-class ValidationServiceError(ChatError):
-    """Error yang berkaitan dengan validasi request."""
-
-    error_source = "validation"
+    http_status = 500
 
 
 class OpenAIServiceError(ChatError):
-    """Error yang berasal dari layanan OpenAI."""
+    """Layanan OpenAI gagal."""
 
     error_source = "openai"
+    http_status = 503
 
 
 class SupabaseServiceError(ChatError):
-    """Error yang berasal dari layanan Supabase/PostgREST."""
+    """Layanan Supabase/PostgREST gagal."""
 
     error_source = "supabase"
+    http_status = 503
 
 
 class RetrievalError(ChatError):
-    """
-    Error pada retrieval pipeline.
-
-    Retrieval dapat gagal pada beberapa subsistem, misalnya:
-    embedding, vector search, BM25, reranker, atau parent fetch.
-    """
+    """Pencarian dokumen gagal (embedding, pencarian, reranker, atau parent)."""
 
     error_source = "retrieval"
+    http_status = 503
 
 
 class RequestDeadlineExceeded(ChatError, TimeoutError):
-    """Batas waktu keseluruhan request telah terlampaui."""
+    """Batas waktu keseluruhan request terlampaui."""
 
     error_source = "timeout"
+    http_status = 504
 
 
 class SessionAccessError(ChatError):
-    """
-    Error otorisasi session (IDOR protection).
-
-    Terjadi ketika user mencoba mengakses, memodifikasi, atau menghapus
-    session yang dimiliki oleh user lain, atau request tanpa identitas
-    mencoba mengakses session yang memiliki pemilik.
-    """
+    """Pengguna mencoba membuka, mengubah, atau menghapus sesi milik orang lain (IDOR)."""
 
     error_source = "security_idor"
+    http_status = 403
 
-    def __init__(
-        self,
-        session_owner_id: str | None,
-        requested_owner_id: str | None,
-    ) -> None:
+    def __init__(self, session_owner_id: str | None, requested_owner_id: str | None) -> None:
         self.session_owner_id = session_owner_id
         self.requested_owner_id = requested_owner_id
         super().__init__(
@@ -79,45 +57,20 @@ class SessionAccessError(ChatError):
         )
 
 
-class AuthenticationError(ChatError):
-    """Request memerlukan autentikasi tetapi kredensial tidak tersedia atau tidak valid."""
-
-    error_source = "authentication"
-
-    def __init__(self, message: str = "Autentikasi diperlukan.") -> None:
-        self.message = message
-        super().__init__(message)
-
-
 def classify_exception(exc: Exception) -> tuple[str, str]:
-    """
-    Kembalikan (error_source, error_type) dari exception.
-
-    Untuk ChatError, gunakan taxonomy eksplisit dari class.
-
-    Untuk exception pihak ketiga yang belum dibungkus, gunakan module name
-    sebagai fallback heuristic.
-    """
-    if isinstance(exc, ChatError):
-        return exc.error_source, type(exc).__name__
-
-    exc_module = type(exc).__module__ or ""
+    """Kembalikan (error_source, error_type) dari sebuah exception."""
     error_type = type(exc).__name__
+    if isinstance(exc, ChatError):
+        return exc.error_source, error_type
 
-    # OpenAI harus diperiksa sebelum fallback generic.
-    if "openai" in exc_module:
+    module = type(exc).__module__
+    if "openai" in module:
         return "openai", error_type
-
-    # PostgREST/Supabase harus diperiksa sebelum httpx.
-    if "postgrest" in exc_module or "supabase" in exc_module:
+    if "postgrest" in module or "supabase" in module:
         return "supabase", error_type
-
-    # httpx yang tidak bisa dikaitkan secara spesifik dengan service tertentu
-    # dikategorikan sebagai network.
-    if "httpx" in exc_module:
+    # httpx dipakai bersama oleh OpenAI dan Supabase, jadi asalnya tidak bisa dipastikan.
+    if "httpx" in module:
         return "network", error_type
-
     if isinstance(exc, ValueError):
         return "validation", error_type
-
     return "unknown", error_type

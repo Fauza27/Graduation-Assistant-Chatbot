@@ -1,3 +1,4 @@
+// Pembungkus fetch yang menandai saat backend tidak tersedia.
 export class BackendUnavailableError extends Error {
   constructor() {
     super('Server belum bisa dihubungi. Silakan coba lagi sebentar.');

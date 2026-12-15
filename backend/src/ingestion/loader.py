@@ -1,93 +1,69 @@
+"""Baca dan periksa berkas JSON potongan panduan sebelum diunggah."""
+
 import json
+from collections import Counter
 from pathlib import Path
+
 from loguru import logger
 
 
 def load_child_chunks(path: str | Path) -> list[dict]:
-    path = Path(path)
-    if not path.exists():
-        raise FileNotFoundError(f"Child chunks file not found: {path}")
-
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-
-    if not isinstance(data, list):
-        raise ValueError("Child chunks must be JSON array")
-
-    required_fields = {"id", "title", "content", "section"}
-    for i, chunk in enumerate(data):
-        missing = required_fields - set(chunk.keys())
-        if missing:
-            raise ValueError(
-                f"Child chunk index {i} (id={chunk.get('id', '?')}) "
-                f"missing fields: {missing}"
-            )
-
-    ids = [c["id"] for c in data]
-    if len(ids) != len(set(ids)):
-        duplicates = [x for x in ids if ids.count(x) > 1]
-        raise ValueError(f"Duplicate child chunk IDs: {set(duplicates)}")
-
-    logger.info(f"Loaded {len(data)} child chunks dari {path.name}")
-    return data
+    """Muat child chunk dari berkas JSON dan periksa field wajibnya."""
+    return _load_chunks(path, "Child", "id", {"id", "title", "content", "section"})
 
 
 def load_parent_chunks(path: str | Path) -> list[dict]:
+    """Muat parent chunk dari berkas JSON dan periksa field wajibnya."""
+    return _load_chunks(
+        path, "Parent", "parent_id", {"parent_id", "title", "content", "section", "child_ids"}
+    )
+
+
+def _load_chunks(
+    path: str | Path, kind: str, id_field: str, required_fields: set[str]
+) -> list[dict]:
+    """Muat satu berkas; tolak bila ada kolom yang hilang atau ID yang berulang."""
     path = Path(path)
     if not path.exists():
-        raise FileNotFoundError(f"Parent chunks file not found: {path}")
+        raise FileNotFoundError(f"{kind} chunks file not found: {path}")
+    chunks = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(chunks, list):
+        raise ValueError(f"{kind} chunks must be JSON array")
 
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-
-    if not isinstance(data, list):
-        raise ValueError("Parent chunks must be JSON array")
-
-    required_fields = {"parent_id", "title", "content", "section", "child_ids"}
-    for i, chunk in enumerate(data):
-        missing = required_fields - set(chunk.keys())
-        if missing:
+    for index, chunk in enumerate(chunks):
+        if missing := required_fields - chunk.keys():
             raise ValueError(
-                f"Parent chunk index {i} (id={chunk.get('parent_id', '?')}) "
+                f"{kind} chunk index {index} (id={chunk.get(id_field, '?')}) "
                 f"missing fields: {missing}"
             )
+    counts = Counter(chunk[id_field] for chunk in chunks)
+    if duplicates := {chunk_id for chunk_id, count in counts.items() if count > 1}:
+        raise ValueError(f"Duplicate {kind.lower()} chunk IDs: {duplicates}")
 
-    ids = [c["parent_id"] for c in data]
-    if len(ids) != len(set(ids)):
-        duplicates = [x for x in ids if ids.count(x) > 1]
-        raise ValueError(f"Duplicate parent chunk IDs: {set(duplicates)}")
-
-    logger.info(f"Loaded {len(data)} parent chunks from {path.name}")
-    return data
+    logger.info("Loaded {} {} chunks from {}", len(chunks), kind.lower(), path.name)
+    return chunks
 
 
-def validate_parent_child_links(
-    parents: list[dict], children: list[dict]
-) -> bool:
-    child_ids_set = {c["id"] for c in children}
-
+def validate_parent_child_links(parents: list[dict], children: list[dict]) -> None:
+    """Pastikan setiap child yang dirujuk parent memang ada; ingatkan child tanpa parent."""
+    child_ids = {child["id"] for child in children}
+    linked_ids: set[str] = set()
     for parent in parents:
-        for cid in parent["child_ids"]:
-            if cid not in child_ids_set:
+        for child_id in parent["child_ids"]:
+            if child_id not in child_ids:
                 raise ValueError(
-                    f"Parent '{parent['parent_id']}' refers to child '{cid}' "
+                    f"Parent '{parent['parent_id']}' refers to child '{child_id}' "
                     f"which does not exist in child chunks"
                 )
+            linked_ids.add(child_id)
 
-    child_to_parent = {}
-    for parent in parents:
-        for cid in parent["child_ids"]:
-            child_to_parent[cid] = parent["parent_id"]
-
-    orphan_children = child_ids_set - set(child_to_parent.keys())
-    if orphan_children:
+    if orphans := child_ids - linked_ids:
         logger.warning(
-            f"Child chunks without parent: {orphan_children}. "
-            f"They will not be able to fetch their parent."
+            "Child chunks without parent: {}. They will not be able to fetch their parent.", orphans
         )
-
     logger.info(
-        f"Validation OK: {len(parents)} parents, {len(children)} children, "
-        f"{len(child_to_parent)} links valid"
+        "Validation OK: {} parents, {} children, {} links valid",
+        len(parents),
+        len(children),
+        len(linked_ids),
     )
-    return True

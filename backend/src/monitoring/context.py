@@ -22,11 +22,10 @@ Cara pakai di titik masuk request (mis. ai_services.chat()):
         clear_current()
 
 Di dalam fungsi manapun yang dipanggil selama request:
-    from src.monitoring.context import start_stage, end_stage
+    from src.monitoring.context import stage
 
-    start_stage("embedding")
-    ... kode yang mau diukur ...
-    end_stage()
+    with stage("embedding"):
+        ... kode yang mau diukur ...
 
 Kenapa ContextVar?
     Collector disimpan di variabel `_current` bertipe ContextVar. Variabel ini
@@ -47,16 +46,18 @@ no-op.
 from __future__ import annotations
 
 import contextvars
-import functools
+import threading
 import time
 import uuid
-import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any
 
 from loguru import logger
 
+from src.monitoring.errors import classify_exception
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -77,16 +78,50 @@ VALID_STAGES = (
     "db_save",
 )
 
+# Field collector yang disimpan apa adanya ke kolom bernama sama di request_metrics.
+_METRIC_COLUMNS = (
+    # Identitas dan status
+    "request_id",
+    "session_id",
+    "mahasiswa_id",
+    "channel",
+    "status",
+    "error_type",
+    "error_source",
+    "http_status",
+    # Retrieval
+    "num_docs_retrieved",
+    "num_docs_after_rerank",
+    "top_cross_encoder_score",
+    "avg_cross_encoder_score",
+    "domain_detected",
+    "is_no_relevant_doc",
+    "retrieved_parent_ids",
+    "rewrite_method",
+    "prompt_injection_detected",
+    "trace_id",
+    "provider_request_id",
+    "cache_hit",
+    # Token dan biaya
+    "input_tokens",
+    "output_tokens",
+    "embedding_tokens",
+    "llm_cost_usd",
+    "embedding_cost_usd",
+    "openai_retry_count",
+    # Penelusuran
+    "question",
+    "username",
+    "retrieval_detail",
+)
+
 
 # ---------------------------------------------------------------------------
 # Context state
 # ---------------------------------------------------------------------------
 
-_current: contextvars.ContextVar[Optional["RequestMetricsCollector"]] = (
-    contextvars.ContextVar(
-        "request_metrics_collector",
-        default=None,
-    )
+_current: contextvars.ContextVar[RequestMetricsCollector | None] = contextvars.ContextVar(
+    "request_metrics_collector", default=None
 )
 
 
@@ -94,77 +129,74 @@ _current: contextvars.ContextVar[Optional["RequestMetricsCollector"]] = (
 # Collector
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class RequestMetricsCollector:
     """Mengumpulkan seluruh metrics untuk satu request."""
 
     # Request identity
     request_id: str = field(default_factory=lambda: str(uuid.uuid4()))
-    session_id: Optional[str] = None
-    mahasiswa_id: Optional[str] = None
+    session_id: str | None = None
+    mahasiswa_id: str | None = None
     channel: str = "unknown"
 
     # Request status / error
     status: str = "success"
-    error_type: Optional[str] = None
-    error_source: Optional[str] = None
-    http_status: Optional[int] = None
+    error_type: str | None = None
+    error_source: str | None = None
+    http_status: int | None = None
 
     # Retrieval
-    cache_hit: Optional[bool] = None
-    num_docs_retrieved: Optional[int] = None
-    num_docs_after_rerank: Optional[int] = None
-    top_cross_encoder_score: Optional[float] = None
-    avg_cross_encoder_score: Optional[float] = None
-    domain_detected: Optional[str] = None
+    cache_hit: bool | None = None
+    num_docs_retrieved: int | None = None
+    num_docs_after_rerank: int | None = None
+    top_cross_encoder_score: float | None = None
+    avg_cross_encoder_score: float | None = None
+    domain_detected: str | None = None
     is_no_relevant_doc: bool = False
-    retrieved_parent_ids: Optional[list[str]] = None
-    rewrite_method: Optional[str] = None
+    retrieved_parent_ids: list[str] | None = None
+    rewrite_method: str | None = None
     prompt_injection_detected: bool = False
-    trace_id: Optional[str] = None
-    provider_request_id: Optional[str] = None
+    trace_id: str | None = None
+    provider_request_id: str | None = None
 
     # Token / cost / retry
-    input_tokens: Optional[int] = None
-    output_tokens: Optional[int] = None
-    embedding_tokens: Optional[int] = None
-    llm_cost_usd: Optional[float] = None
-    embedding_cost_usd: Optional[float] = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    embedding_tokens: int | None = None
+    llm_cost_usd: float | None = None
+    embedding_cost_usd: float | None = None
     openai_retry_count: int = 0
 
     # Investigation / drill-down
     # Idealnya diisi sedini mungkin agar tetap tersedia ketika request
     # berakhir error di tengah proses.
-    question: Optional[str] = None
-    username: Optional[str] = None
-    retrieval_detail: Optional[list[dict[str, Any]]] = None
+    question: str | None = None
+    username: str | None = None
+    retrieval_detail: list[dict[str, Any]] | None = None
 
     # Reproducible pipeline trace. These fields are persisted separately from
     # request_metrics so the existing monitoring table remains compact.
-    query_plan: Optional[dict[str, Any]] = None
-    self_query_results: Optional[list[dict[str, Any]]] = None
-    search_candidates: Optional[list[dict[str, Any]]] = None
-    parent_candidates: Optional[list[dict[str, Any]]] = None
-    reranked_candidates: Optional[list[dict[str, Any]]] = None
-    final_context: Optional[dict[str, Any]] = None
-    answer: Optional[str] = None
+    query_plan: dict[str, Any] | None = None
+    self_query_results: list[dict[str, Any]] | None = None
+    search_candidates: list[dict[str, Any]] | None = None
+    parent_candidates: list[dict[str, Any]] | None = None
+    reranked_candidates: list[dict[str, Any]] | None = None
+    final_context: dict[str, Any] | None = None
+    answer: str | None = None
     response_sources: list[dict[str, Any]] = field(default_factory=list)
-    pipeline_snapshot: Optional[dict[str, Any]] = None
+    pipeline_snapshot: dict[str, Any] | None = None
 
     # Internal timing state
     _stage_ms: dict[str, float] = field(default_factory=dict, repr=False)
-    _stage_name: Optional[str] = field(default=None, repr=False)
-    _stage_start: Optional[float] = field(default=None, repr=False)
-    _request_start: float = field(
-        default_factory=time.perf_counter,
-        repr=False,
-    )
+    _stage_name: str | None = field(default=None, repr=False)
+    _stage_start: float | None = field(default=None, repr=False)
+    _request_start: float = field(default_factory=time.perf_counter, repr=False)
     _started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc), repr=False)
 
     # ContextVar token untuk restore context sebelumnya.
     _context_token: Any = field(default=None, repr=False)
     _persisted: bool = field(default=False, repr=False)
-    _trace_persisted: bool = field(default=False, repr=False)
     _response_abandoned: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def start_stage(self, name: str) -> None:
@@ -175,14 +207,9 @@ class RequestMetricsCollector:
         secara defensif.
         """
         if name not in VALID_STAGES:
-            logger.warning(
-                f"[metrics] Nama stage tidak dikenal, "
-                f"akan tetap dicatat: {name}"
-            )
+            logger.warning(f"[metrics] Nama stage tidak dikenal, akan tetap dicatat: {name}")
 
-        if self._stage_name is not None:
-            self.end_stage()
-
+        self.end_stage()
         self._stage_name = name
         self._stage_start = time.perf_counter()
 
@@ -194,75 +221,32 @@ class RequestMetricsCollector:
         elapsed_ms = (time.perf_counter() - self._stage_start) * 1000
 
         self._stage_ms[self._stage_name] = round(
-            self._stage_ms.get(self._stage_name, 0.0) + elapsed_ms,
-            2,
+            self._stage_ms.get(self._stage_name, 0.0) + elapsed_ms, 2
         )
 
         self._stage_name = None
         self._stage_start = None
 
-    def add_retry(self) -> None:
-        """Tambah counter untuk retryable OpenAI response."""
-        self.openai_retry_count += 1
+    def mark_error(self, exc: Exception, http_status: int | None = None) -> None:
+        """Tandai request gagal beserta asal dan jenis errornya."""
+        self.status = "error"
+        self.error_source, self.error_type = classify_exception(exc)
+        self.http_status = http_status
 
     def total_ms(self) -> float:
         """Return total elapsed time sejak collector dibuat."""
-        return round(
-            (time.perf_counter() - self._request_start) * 1000,
-            2,
-        )
+        return round((time.perf_counter() - self._request_start) * 1000, 2)
 
     def to_row(self) -> dict[str, Any]:
         """
         Konversi collector menjadi row siap insert ke request_metrics.
         """
         # Pastikan stage yang masih terbuka tetap dihitung.
-        if self._stage_name is not None:
-            self.end_stage()
+        self.end_stage()
 
-        row: dict[str, Any] = {
-            # Identity / status
-            "request_id": self.request_id,
-            "session_id": self.session_id,
-            "mahasiswa_id": self.mahasiswa_id,
-            "channel": self.channel,
-            "status": self.status,
-            "error_type": self.error_type,
-            "error_source": self.error_source,
-            "http_status": self.http_status,
-            "total_ms": self.total_ms(),
-
-            # Retrieval
-            "num_docs_retrieved": self.num_docs_retrieved,
-            "num_docs_after_rerank": self.num_docs_after_rerank,
-            "top_cross_encoder_score": self.top_cross_encoder_score,
-            "avg_cross_encoder_score": self.avg_cross_encoder_score,
-            "domain_detected": self.domain_detected,
-            "is_no_relevant_doc": self.is_no_relevant_doc,
-            "retrieved_parent_ids": self.retrieved_parent_ids,
-            "rewrite_method": self.rewrite_method,
-            "prompt_injection_detected": self.prompt_injection_detected,
-            "trace_id": self.trace_id,
-            "provider_request_id": self.provider_request_id,
-
-            # Token / cost
-            "input_tokens": self.input_tokens,
-            "output_tokens": self.output_tokens,
-            "embedding_tokens": self.embedding_tokens,
-            "llm_cost_usd": self.llm_cost_usd,
-            "embedding_cost_usd": self.embedding_cost_usd,
-            "openai_retry_count": self.openai_retry_count,
-            "cache_hit": self.cache_hit,
-
-            # Investigation
-            "question": self.question,
-            "username": self.username,
-            "retrieval_detail": self.retrieval_detail,
-        }
-
-        for stage in VALID_STAGES:
-            row[f"stage_{stage}_ms"] = self._stage_ms.get(stage)
-
+        row = {name: getattr(self, name) for name in _METRIC_COLUMNS}
+        row["total_ms"] = self.total_ms()
+        row.update({f"stage_{name}_ms": self._stage_ms.get(name) for name in VALID_STAGES})
         return row
 
     def to_trace_row(self) -> dict[str, Any]:
@@ -297,6 +281,7 @@ _PUBLIC_FIELD_NAMES = frozenset(
 # Context lifecycle
 # ---------------------------------------------------------------------------
 
+
 def new_collector(
     session_id: str | None,
     channel: str,
@@ -318,110 +303,63 @@ def new_collector(
         username=username,
     )
 
-    token = _current.set(collector)
-    collector._context_token = token
-
+    collector._context_token = _current.set(collector)
     return collector
 
 
-def get_current() -> Optional[RequestMetricsCollector]:
+def get_current() -> RequestMetricsCollector | None:
     """Return collector aktif pada context saat ini."""
     return _current.get()
 
 
 def clear_current() -> None:
-    """
-    Bersihkan collector aktif dan restore context sebelumnya.
-
-    Reset token lebih aman daripada set(None), khususnya jika suatu saat
-    terdapat nested collector.
-    """
+    """Lepas collector aktif dan kembalikan context sebelumnya."""
     collector = _current.get()
-
-    if collector is not None and collector._context_token is not None:
-        try:
-            _current.reset(collector._context_token)
-            return
-        except Exception:
-            # Token mungkin sudah tidak valid atau berasal dari context lain.
-            pass
-
-    _current.set(None)
+    if collector is None:
+        return
+    try:
+        _current.reset(collector._context_token)
+    except (TypeError, ValueError, RuntimeError):
+        # Token dibuat di context lain (mis. thread pekerja) atau sudah pernah dipakai.
+        _current.set(None)
 
 
 # ---------------------------------------------------------------------------
-# Safe instrumentation helpers
+# Pencatatan dari dalam pipeline
 # ---------------------------------------------------------------------------
 
-def _safe(fn):
-    """
-    Pastikan helper instrumentation tidak pernah mengganggu request utama.
-    """
-    @functools.wraps(fn)
-    def wrapper(*args: Any, **kwargs: Any):
-        try:
-            return fn(*args, **kwargs)
-        except Exception:
-            logger.exception(
-                f"[metrics] {fn.__name__} gagal, diabaikan"
-            )
 
-    return wrapper
-
-
-# ---------------------------------------------------------------------------
-# Module-level helpers
-# ---------------------------------------------------------------------------
-
-@_safe
-def start_stage(name: str) -> None:
-    """Mulai timing stage pada collector aktif."""
+@contextmanager
+def stage(name: str) -> Iterator[None]:
+    """Ukur lama satu tahap pada collector aktif; tanpa collector, tidak melakukan apa-apa."""
     collector = get_current()
-
-    if collector is not None:
-        collector.start_stage(name)
-
-
-@_safe
-def end_stage() -> None:
-    """Tutup timing stage aktif."""
-    collector = get_current()
-
-    if collector is not None:
+    if collector is None:
+        yield
+        return
+    collector.start_stage(name)
+    try:
+        yield
+    finally:
         collector.end_stage()
 
 
-@_safe
 def add_retry() -> None:
-    """Tambah counter retryable response pada collector aktif."""
+    """Tambah hitungan percobaan ulang OpenAI pada collector aktif."""
     collector = get_current()
-
     if collector is not None:
-        collector.add_retry()
+        collector.openai_retry_count += 1
 
 
-@_safe
-def set_field(**kwargs: Any) -> None:
-    """
-    Set satu atau lebih field publik pada collector aktif.
+def set_field(**values: Any) -> None:
+    """Isi satu atau lebih field publik pada collector aktif.
 
-    Field internal maupun attribute yang tidak dikenal tidak boleh ditimpa.
-
-    Contoh:
-        set_field(
-            domain_detected="KKP",
-            is_no_relevant_doc=True,
-        )
+    Contoh: set_field(domain_detected="KKP", is_no_relevant_doc=True)
     """
     collector = get_current()
-
     if collector is None:
         return
-
-    for key, value in kwargs.items():
-        if key in _PUBLIC_FIELD_NAMES:
-            setattr(collector, key, value)
+    for name, value in values.items():
+        if name in _PUBLIC_FIELD_NAMES:
+            setattr(collector, name, value)
         else:
-            logger.warning(
-                f"[metrics] set_field: field tidak dikenal: {key}"
-            )
+            logger.warning(f"[metrics] set_field: field tidak dikenal: {name}")

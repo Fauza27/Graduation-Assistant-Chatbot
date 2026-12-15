@@ -1,4 +1,5 @@
 'use client';
+// Komponen: dialog dasar untuk halaman monitoring.
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';

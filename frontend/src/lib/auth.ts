@@ -1,19 +1,20 @@
+// Autentikasi mahasiswa di sisi klien: token dan sesi login.
 import { jwtDecode } from 'jwt-decode';
 import { API_BASE_URL } from './apiConfig';
 import { useAppStore } from './store';
 import { fetchBackend } from './backendAvailability';
 
+const TOKEN_KEY = 'access_token';
+
 export function getAuthToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('access_token');
+  return typeof window === 'undefined' ? null : localStorage.getItem(TOKEN_KEY);
 }
 
+/** Simpan token; percakapan di browser dihapus bila token itu milik akun lain. */
 export function setAuthToken(token: string): void {
-  if (typeof window === 'undefined') return;
-  const previousOwner = tokenOwner(getAuthToken());
-  const nextOwner = tokenOwner(token);
-  if (!previousOwner || previousOwner !== nextOwner) clearConversation();
-  localStorage.setItem('access_token', token);
+  const previousOwner = decodeToken(getAuthToken())?.sub;
+  if (!previousOwner || previousOwner !== decodeToken(token)?.sub) clearConversation();
+  localStorage.setItem(TOKEN_KEY, token);
 }
 
 export async function refreshAuthToken(): Promise<string | null> {
@@ -23,27 +24,33 @@ export async function refreshAuthToken(): Promise<string | null> {
     signal: AbortSignal.timeout(25_000),
   });
   if (!response.ok) return null;
-  const data = await response.json();
-  if (typeof data.access_token !== 'string') return null;
-  setAuthToken(data.access_token);
-  return data.access_token;
+  const { access_token } = await response.json();
+  if (typeof access_token !== 'string') return null;
+  setAuthToken(access_token);
+  return access_token;
+}
+
+/** Token yang masih berlaku, diperbarui bila perlu; null berarti harus login lagi. */
+export async function getValidToken(): Promise<string | null> {
+  const token = getAuthToken();
+  const expiresAt = (decodeToken(token)?.exp ?? 0) * 1000;
+  return expiresAt > Date.now() ? token : refreshAuthToken();
 }
 
 export function logout(): void {
-  if (typeof window === 'undefined') return;
   void fetch(`${API_BASE_URL}/api/auth/logout`, {
     method: 'POST',
     credentials: 'include',
     keepalive: true,
   }).catch(() => undefined);
-  localStorage.removeItem('access_token');
+  localStorage.removeItem(TOKEN_KEY);
   clearConversation();
   window.location.href = '/login';
 }
-function tokenOwner(token: string | null): string | null {
-  if (!token) return null;
+
+function decodeToken(token: string | null) {
   try {
-    return jwtDecode<{ sub?: string }>(token).sub || null;
+    return token ? jwtDecode(token) : null;
   } catch {
     return null;
   }

@@ -1,3 +1,5 @@
+"""Ringkasan percakapan untuk memadatkan memori sebelum dikirim ke LLM."""
+
 from __future__ import annotations
 
 from functools import lru_cache
@@ -11,7 +13,6 @@ from src.generation.token_utils import count_tokens
 from src.monitoring.context import get_current
 from src.monitoring.pricing import calculate_llm_cost
 from src.services.chat_model import create_chat_model
-
 
 SUMMARY_SYSTEM_PROMPT = """
 Anda merangkum percakapan chatbot akademik dalam bahasa Indonesia.
@@ -28,14 +29,10 @@ class ConversationSummarizer:
     def __init__(self, llm: ChatOpenAI) -> None:
         self._llm = llm
 
-    def summarize(
-        self,
-        existing_summary: str,
-        turns: tuple[Turn, ...],
-    ) -> str:
+    def summarize(self, existing_summary: str, turns: tuple[Turn, ...]) -> str:
+        """Gabungkan ringkasan lama dan pesan lama menjadi satu ringkasan baru via LLM."""
         transcript = "\n".join(
-            f"{'User' if turn.role == 'user' else 'Assistant'}: {turn.content}"
-            for turn in turns
+            f"{'User' if turn.role == 'user' else 'Assistant'}: {turn.content}" for turn in turns
         )
         prompt = (
             "RINGKASAN SEBELUMNYA:\n"
@@ -45,10 +42,7 @@ class ConversationSummarizer:
             "Tulis ringkasan gabungan yang menggantikan ringkasan sebelumnya."
         )
         response = self._llm.invoke(
-            [
-                SystemMessage(content=SUMMARY_SYSTEM_PROMPT),
-                HumanMessage(content=prompt),
-            ]
+            [SystemMessage(content=SUMMARY_SYSTEM_PROMPT), HumanMessage(content=prompt)]
         )
         summary = str(response.content).strip()
         self._record_usage(response, prompt, summary)
@@ -62,26 +56,22 @@ class ConversationSummarizer:
             return
 
         usage = getattr(response, "usage_metadata", None) or {}
-        input_tokens = usage.get("input_tokens") or count_tokens(
-            SUMMARY_SYSTEM_PROMPT + prompt
-        )
+        input_tokens = usage.get("input_tokens") or count_tokens(SUMMARY_SYSTEM_PROMPT + prompt)
         output_tokens = usage.get("output_tokens") or count_tokens(summary)
         model = get_settings().llm_model
 
         collector.input_tokens = (collector.input_tokens or 0) + input_tokens
         collector.output_tokens = (collector.output_tokens or 0) + output_tokens
-        collector.llm_cost_usd = (
-            (collector.llm_cost_usd or 0)
-            + calculate_llm_cost(model, input_tokens, output_tokens)
+        collector.llm_cost_usd = (collector.llm_cost_usd or 0) + calculate_llm_cost(
+            model, input_tokens, output_tokens
         )
 
 
 @lru_cache(maxsize=1)
 def get_conversation_summarizer() -> ConversationSummarizer:
+    """Peringkas percakapan bersama (dibuat sekali)."""
     settings = get_settings()
     llm = create_chat_model(
-        settings.llm_model,
-        settings.open_api_key,
-        max_tokens=settings.MEMORY_SUMMARY_MAX_TOKENS,
+        settings.llm_model, settings.open_api_key, max_tokens=settings.MEMORY_SUMMARY_MAX_TOKENS
     )
     return ConversationSummarizer(llm)

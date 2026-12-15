@@ -25,7 +25,8 @@
   font-size: 14px;
 }
 
-.monitoringContent {
+.monitoringContent,
+.scrollContent {
   overflow-y: auto;
   padding: 28px 32px;
 }

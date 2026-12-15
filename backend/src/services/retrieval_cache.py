@@ -5,16 +5,19 @@ from __future__ import annotations
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
-from functools import lru_cache
 from threading import Lock
 from typing import Any
 
 from cachetools import TTLCache
 from loguru import logger
 
+from src.database import get_supabase_client as _get_supabase_client
+
 
 @dataclass
 class RetrievalCacheEntry:
+    """Satu entri cache hasil pencarian beserta revisi pengetahuan saat disimpan."""
+
     documents: list[dict]
     metrics: dict[str, Any]
 
@@ -36,17 +39,6 @@ def read_knowledge_revision() -> int:
     if type(revision) is not int or revision < 0:
         raise ValueError("Knowledge revision must be a non-negative integer")
     return revision
-
-
-@lru_cache(maxsize=1)
-def _get_supabase_client():
-    """Reuse the service client, but never cache the knowledge revision."""
-    from supabase import create_client
-
-    from config.settings import get_settings
-
-    settings = get_settings()
-    return create_client(settings.supabase_url, settings.supabase_service_key)
 
 
 class RevisionedRetrievalCache:
@@ -71,6 +63,7 @@ class RevisionedRetrievalCache:
     def lookup(
         self, resolved_query: str, original_question: str
     ) -> tuple[int | None, RetrievalCacheEntry | None]:
+        """Ambil hasil dari cache bila masih sesuai revisi pengetahuan terkini."""
         revision = self._read_revision()
         if revision is None:
             return None, None
@@ -89,6 +82,7 @@ class RevisionedRetrievalCache:
         documents: list[dict],
         metrics: dict[str, Any],
     ) -> bool:
+        """Simpan hasil ke cache hanya bila revisi pengetahuan belum berubah."""
         if revision is None or self._read_revision() != revision:
             return False
 
@@ -100,11 +94,11 @@ class RevisionedRetrievalCache:
         return True
 
     def _read_revision(self) -> int | None:
+        """Nomor revisi pengetahuan terkini, atau None bila tidak terbaca."""
         try:
             return self._revision_reader()
         except Exception as exc:
             logger.warning(
-                "Retrieval cache bypassed: knowledge revision unavailable ({})",
-                type(exc).__name__,
+                "Retrieval cache bypassed: knowledge revision unavailable ({})", type(exc).__name__
             )
             return None

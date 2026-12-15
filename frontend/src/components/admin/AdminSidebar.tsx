@@ -1,38 +1,37 @@
 'use client';
+// Komponen: sidebar navigasi dasbor admin.
 
 import { useState } from 'react';
-import { useRouter, usePathname } from 'next/navigation';
-import { Database, LogOut, ChevronUp, X, Activity, ClipboardList } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
+import { Activity, BookOpen, ChevronUp, ClipboardList, Database, LogOut, X } from 'lucide-react';
+import BrandMark from '@/components/BrandMark';
 import { adminLogout, getAdminInfo } from '@/lib/adminAuth';
 
-interface AdminSidebarProps {
-  onCloseMobile?: () => void;
-}
+const DASHBOARD = '/admin/dashboard';
+const MENU = [
+  { href: DASHBOARD, label: 'Kelola Knowledge Base', icon: Database },
+  { href: `${DASHBOARD}/pedoman`, label: 'Versi Pedoman', icon: BookOpen },
+  { href: `${DASHBOARD}/monitoring`, label: 'Monitoring', icon: Activity },
+  { href: `${DASHBOARD}/research`, label: 'Penelaahan Pertanyaan', icon: ClipboardList },
+];
 
-export default function AdminSidebar({ onCloseMobile }: AdminSidebarProps) {
+export default function AdminSidebar({ onCloseMobile }: { onCloseMobile?: () => void }) {
   const router = useRouter();
   const pathname = usePathname();
-  // Get admin info on mount (derived state pattern)
-  const adminInfo = getAdminInfo();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const name = getAdminInfo()?.full_name;
+  // Halaman sunting chunk termasuk bagian Knowledge Base.
+  const activeHref = pathname.startsWith(`${DASHBOARD}/chunks/`) ? DASHBOARD : pathname;
 
   const handleLogout = () => {
     adminLogout();
     router.push('/admin/login');
   };
 
-  const initial = adminInfo?.full_name ? adminInfo.full_name.substring(0, 2).toUpperCase() : 'AD';
-  const name = adminInfo?.full_name || 'Administrator';
-  const role = 'Administrator';
-
   return (
     <>
       <div className="sidebar-header">
-        <svg className="brand-mark" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">
-          <circle cx="20" cy="20" r="19" fill="#F5F1FC" />
-          <circle cx="20" cy="20" r="13" fill="none" stroke="#6D28D9" strokeWidth="2" />
-          <circle cx="20" cy="20" r="4" fill="#6D28D9" />
-        </svg>
+        <BrandMark />
         <div className="brand-text">
           <div className="b1">STMIK</div>
           <div className="b2">WIDYA CIPTA DHARMA</div>
@@ -45,39 +44,20 @@ export default function AdminSidebar({ onCloseMobile }: AdminSidebarProps) {
       </div>
 
       <nav className="sidebar-nav">
-        <button
-          className={`nav-item ${pathname === '/admin/dashboard' || pathname?.startsWith('/admin/dashboard/chunks/') ? 'active' : ''}`}
-          type="button"
-          onClick={() => {
-            router.push('/admin/dashboard');
-            if (onCloseMobile) onCloseMobile();
-          }}
-        >
-          <Database className="icon" />
-          <span>Kelola Knowledge Base</span>
-        </button>
-        <button
-          className={`nav-item ${pathname?.includes('/admin/dashboard/monitoring') ? 'active' : ''}`}
-          type="button"
-          onClick={() => {
-            router.push('/admin/dashboard/monitoring');
-            if (onCloseMobile) onCloseMobile();
-          }}
-        >
-          <Activity className="icon" />
-          <span>Monitoring</span>
-        </button>
-        <button
-          className={`nav-item ${pathname === '/admin/dashboard/research' ? 'active' : ''}`}
-          type="button"
-          onClick={() => {
-            router.push('/admin/dashboard/research');
-            if (onCloseMobile) onCloseMobile();
-          }}
-        >
-          <ClipboardList className="icon" />
-          <span>Penelaahan Pertanyaan</span>
-        </button>
+        {MENU.map(({ href, label, icon: Icon }) => (
+          <button
+            key={href}
+            className={`nav-item ${activeHref === href ? 'active' : ''}`}
+            type="button"
+            onClick={() => {
+              router.push(href);
+              onCloseMobile?.();
+            }}
+          >
+            <Icon className="icon" />
+            <span>{label}</span>
+          </button>
+        ))}
       </nav>
 
       <div className="sidebar-footer">
@@ -85,7 +65,7 @@ export default function AdminSidebar({ onCloseMobile }: AdminSidebarProps) {
           <LogOut className="icon" />
           <span>Logout</span>
         </button>
-        <div style={{ position: 'relative' }}>
+        <div className="relative">
           <button
             className="profile-card"
             type="button"
@@ -93,10 +73,10 @@ export default function AdminSidebar({ onCloseMobile }: AdminSidebarProps) {
             aria-expanded={isProfileOpen}
             onClick={() => setIsProfileOpen(!isProfileOpen)}
           >
-            <div className="profile-avatar">{initial}</div>
+            <div className="profile-avatar">{(name || 'AD').slice(0, 2).toUpperCase()}</div>
             <div className="profile-meta">
-              <div className="name">{name}</div>
-              <div className="role">{role}</div>
+              <div className="name">{name || 'Administrator'}</div>
+              <div className="role">Administrator</div>
             </div>
             <ChevronUp className="icon-sm" />
           </button>
