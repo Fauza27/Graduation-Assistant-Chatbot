@@ -3,16 +3,14 @@
 
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import {
-  CircleHelp, Clock, Database, FileSearch, Hourglass, MessagesSquare, ServerCrash, Timer, TriangleAlert,
-} from 'lucide-react';
+import { CircleHelp, MessagesSquare } from 'lucide-react';
 import { errorMessage } from '@/lib/errors';
 import { getDomains, getProblems, getSummary, getTopSections } from '@/lib/monitoringApi';
 import type {
-  DomainCount, FailureKind, Period, ProblemPage, Section, Summary, TopSections,
+  DomainCount, Period, ProblemPage, Section, Summary, TopSections,
 } from '@/lib/monitoringTypes';
 import {
-  fmtDateTime, fmtSeconds, fmtThousand, formatChannel, formatDomain, KIND_HINTS, KIND_LABELS, MONITORING_START, witaDay,
+  fmtDateTime, fmtThousand, formatChannel, formatDomain, KIND_HINTS, KIND_LABELS, MONITORING_START, witaDay,
 } from '@/lib/monitoringUtils';
 import HBarList from '@/components/monitoring/HBarList';
 import QueryDetailModal from '@/components/monitoring/QueryDetailModal';
@@ -25,15 +23,6 @@ interface Report {
   sections: TopSections;
   domains: DomainCount[];
 }
-
-const FAILURE_CARDS = [
-  { kind: 'quota', icon: Hourglass },
-  { kind: 'model', icon: ServerCrash },
-  { kind: 'retrieval', icon: FileSearch },
-  { kind: 'database', icon: Database },
-  { kind: 'timeout', icon: Timer },
-  { kind: 'other', icon: TriangleAlert },
-] as const satisfies readonly { kind: FailureKind; icon: unknown }[];
 
 export default function MonitoringPage() {
   const [filter, setFilter] = useState<Period>(() => ({
@@ -124,15 +113,8 @@ function SummaryCards({ summary }: { summary: Summary }) {
   return (
     <div className="astat-grid">
       <StatCard label="Total pertanyaan" value={fmtThousand(summary.total)} icon={MessagesSquare} />
-      {FAILURE_CARDS.map(({ kind, icon }) => (
-        <StatCard key={kind} label={KIND_LABELS[kind]}
-          icon={icon} color="coral" value={fmtThousand(summary.failed[kind])} note={share(summary.failed[kind])}
-          hint={KIND_HINTS[kind]} warn={summary.failed[kind] > 0} />
-      ))}
       <StatCard label={KIND_LABELS.unanswered} value={fmtThousand(summary.unanswered)} icon={CircleHelp} color="amber"
         note={share(summary.unanswered)} hint={KIND_HINTS.unanswered} />
-      <StatCard label="Median waktu jawab" value={fmtSeconds(summary.median_ms)} icon={Clock} color="teal"
-        note="dari pertanyaan yang berhasil diproses" />
     </div>
   );
 }
