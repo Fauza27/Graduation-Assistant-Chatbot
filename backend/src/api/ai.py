@@ -220,7 +220,7 @@ def _authenticate_website_user(request: Request) -> tuple[str, str]:
         raise HTTPException(
             status_code=401, detail="Token tidak valid: sub (mahasiswa_id) tidak ditemukan"
         )
-    return str(payload["sub"]), payload.get("username", "Mahasiswa")
+    return str(payload["sub"]), payload.get("name") or "Mahasiswa"
 
 
 async def _run_chat_with_deadline(body: ChatRequest, mahasiswa_id: str, username: str) -> dict:
