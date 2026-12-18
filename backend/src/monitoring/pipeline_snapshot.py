@@ -40,7 +40,7 @@ SOURCE_FILES = (
     "src/generation/memory.py",
     "src/generation/summarizer.py",
     "src/generation/token_utils.py",
-    "src/services/chat_model.py",
+    "src/llm/chat_model.py",
     "src/services/ai_services.py",
 )
 

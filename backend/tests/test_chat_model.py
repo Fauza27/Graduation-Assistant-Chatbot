@@ -1,6 +1,6 @@
 """Model-specific OpenAI settings must remain compatible with the API."""
 
-from src.services import chat_model
+from src.llm import chat_model
 
 
 def test_luna_omits_temperature_and_disables_reasoning(monkeypatch):

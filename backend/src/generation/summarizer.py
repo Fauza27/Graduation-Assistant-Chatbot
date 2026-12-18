@@ -10,9 +10,9 @@ from langchain_openai import ChatOpenAI
 from config.settings import get_settings
 from src.generation.memory import Turn
 from src.generation.token_utils import count_tokens
+from src.llm.chat_model import create_chat_model
 from src.monitoring.context import get_current
 from src.monitoring.pricing import calculate_llm_cost
-from src.services.chat_model import create_chat_model
 
 SUMMARY_SYSTEM_PROMPT = """
 Anda merangkum percakapan chatbot akademik dalam bahasa Indonesia.

@@ -70,7 +70,7 @@ def test_pipeline_snapshot_records_reranker_and_memory_implementation(mock_setti
     for path in [
         "src/generation/memory.py",
         "src/generation/token_utils.py",
-        "src/services/chat_model.py",
+        "src/llm/chat_model.py",
         "src/services/ai_services.py",
     ]:
         assert len(snapshot["implementation_checksums"][path]) == 64

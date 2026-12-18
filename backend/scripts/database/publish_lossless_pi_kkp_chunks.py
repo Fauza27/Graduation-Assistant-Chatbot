@@ -52,7 +52,7 @@ def _content_checksum(rows: list[dict[str, Any]]) -> str:
 def _create_embeddings(children: list[dict[str, Any]], batch_size: int) -> dict[str, list[float]]:
     from langchain_openai import OpenAIEmbeddings
 
-    from src.monitoring.openai_client import build_instrumented_http_client
+    from src.llm.openai_client import build_instrumented_http_client
 
     settings = get_settings()
     embedder = OpenAIEmbeddings(

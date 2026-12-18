@@ -12,8 +12,8 @@ from loguru import logger
 
 from config.settings import get_settings
 from src.generation.memory import ConversationMemory
+from src.llm.chat_model import create_chat_model
 from src.retrieval.domains import explicit_domains
-from src.services.chat_model import create_chat_model
 
 # Prompt untuk LLM yang menulis ulang pertanyaan lanjutan menjadi pertanyaan mandiri
 # (hasilnya menjadi resolved query). LLM dilarang menjawab atau menambah fakta.

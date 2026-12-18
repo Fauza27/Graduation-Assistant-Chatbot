@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from langchain_openai import ChatOpenAI
 
-from src.monitoring.openai_client import build_instrumented_http_client
+from src.llm.openai_client import build_instrumented_http_client
 
 
 def create_chat_model(

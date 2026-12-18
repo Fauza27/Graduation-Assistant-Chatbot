@@ -16,6 +16,7 @@ from loguru import logger
 
 from config.settings import get_settings
 from src.generation.token_utils import count_tokens, truncate_to_tokens
+from src.llm.chat_model import create_chat_model
 from src.monitoring.context import set_field
 from src.monitoring.pricing import calculate_llm_cost
 from src.retrieval.source_utils import (
@@ -29,7 +30,6 @@ from src.security.content_safety import (
     isolate_untrusted_text,
     text_for_log,
 )
-from src.services.chat_model import create_chat_model
 
 settings = get_settings()
 

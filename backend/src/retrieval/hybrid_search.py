@@ -8,16 +8,15 @@ from functools import lru_cache
 from typing import Any
 
 from langchain_core.documents import Document
-from langchain_openai import OpenAIEmbeddings
 from loguru import logger
 from supabase import Client
 
 from config.settings import get_settings
 from src.database import get_supabase_client
 from src.generation.token_utils import count_tokens
+from src.llm.embeddings import create_embeddings
 from src.monitoring.context import set_field, stage
 from src.monitoring.errors import RetrievalError
-from src.monitoring.openai_client import build_instrumented_http_client
 from src.monitoring.pricing import calculate_embedding_cost
 from src.retrieval.query_expansion import expand_query
 from src.security.content_safety import text_for_log
@@ -56,11 +55,8 @@ class HybridSearcher:
     def __init__(self, supabase_client: Client | None = None) -> None:
         self._supabase = supabase_client or get_supabase_client()
         # Model embedding OpenAI untuk mengubah teks pertanyaan menjadi vektor.
-        self._embedder = OpenAIEmbeddings(
-            model=settings.embedding_model,
-            api_key=settings.open_api_key,
-            dimensions=EMBEDDING_DIMENSIONS,
-            http_client=build_instrumented_http_client(),
+        self._embedder = create_embeddings(
+            settings.embedding_model, settings.open_api_key, EMBEDDING_DIMENSIONS
         )
 
     def warmup(self) -> None:
