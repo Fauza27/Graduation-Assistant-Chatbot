@@ -5,7 +5,8 @@ from unittest.mock import Mock
 import pytest
 from langchain_core.messages import SystemMessage
 
-from src.generation.intent_classifier.reformulator import (
+from src.generation.memory import ConversationMemory
+from src.generation.reformulation.reformulator import (
     QueryReformulator,
     RewriteMethod,
     _extract_last_topic,
@@ -13,7 +14,6 @@ from src.generation.intent_classifier.reformulator import (
     needs_rewrite,
     normalize_query,
 )
-from src.generation.memory import ConversationMemory
 from src.retrieval.domains import explicit_domains
 
 

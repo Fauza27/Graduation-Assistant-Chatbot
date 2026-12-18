@@ -9,8 +9,8 @@ from langchain_core.messages import AIMessage
 
 from src.api import ai
 from src.generation import chain
-from src.generation.intent_classifier.reformulator import RewriteMethod
 from src.generation.memory import ConversationMemory
+from src.generation.reformulation.reformulator import RewriteMethod
 from src.generation.token_utils import count_tokens
 from src.middleware.request_context import RequestContextMiddleware
 from src.monitoring.context import clear_current, get_current, new_collector

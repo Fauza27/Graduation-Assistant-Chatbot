@@ -1,4 +1,4 @@
-"""Intent classification module."""
+"""Reformulasi kueri mahasiswa sebelum masuk ke perencana pencarian."""
 
 from .reformulator import QueryReformulator, needs_rewrite, normalize_query, reformulate_query
 

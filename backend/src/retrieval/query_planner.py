@@ -10,13 +10,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 
-from src.generation.intent_classifier.reformulator import (
+from src.generation.memory import ConversationMemory
+from src.generation.reformulation.reformulator import (
     RewriteMethod,
     needs_rewrite,
     normalize_query,
     reformulate_query,
 )
-from src.generation.memory import ConversationMemory
 from src.retrieval.domains import DOMAIN_PATTERNS, NON_SKRIPSI_TRACK_TERMS, explicit_domains
 
 

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from scripts import run_chatbot_replay as replay
-from src.generation.intent_classifier.reformulator import RewriteMethod
+from src.generation.reformulation.reformulator import RewriteMethod
 from src.retrieval.query_planner import QueryPlan
 
 

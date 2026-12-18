@@ -1,7 +1,7 @@
 from unittest.mock import Mock
 
-from src.generation.intent_classifier.reformulator import RewriteMethod
 from src.generation.memory import ConversationMemory
+from src.generation.reformulation.reformulator import RewriteMethod
 from src.retrieval.query_planner import QueryComplexity, build_query_plan
 
 
